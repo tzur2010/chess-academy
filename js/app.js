@@ -162,7 +162,7 @@
   function welcome() {
     const slides = [
       { icon: '♞', title: 'ברוכים הבאים לאקדמיית שחמט', text: 'המקום ללמוד שחמט מאפס – או להשתפר אם אתם כבר משחקים. הכול בעברית, בלי הרשמה ובלי פרסומות, ועובד גם בלי אינטרנט.' },
-      { icon: '📚', title: 'מה מחכה לכם כאן', text: '<b>יסודות</b> – איך כל כלי זז וכל החוקים.<br><b>פתיחות</b> – המהלכים הראשונים והרעיונות מאחוריהם.<br><b>סיומים</b> – איך מנצחים בסוף המשחק.<br><b>חידות</b> – אימון ראייה טקטית.<br><b>משחק</b> – נגד המחשב, ב-5 רמות.' },
+      { icon: '📚', title: 'מה מחכה לכם כאן', text: '<b>שיעורים</b> – מהחוקים הבסיסיים ועד טקטיקה, אסטרטגיה ומושגים של מומחים.<br><b>פתיחות</b> – המהלכים הראשונים והרעיונות מאחוריהם.<br><b>סיומים</b> – איך מנצחים בסוף המשחק.<br><b>חידות</b> – אימון ראייה טקטית.<br><b>משחק</b> – נגד המחשב, ב-6 רמות.<br>הכול מחולק לרמות: מתחילים, בינוניים, מתקדמים ומומחים.' },
       { icon: '👆', title: 'איך מזיזים כלים', text: 'לוחצים על כלי – ומופיעות נקודות במקומות שהוא יכול לזוז אליהם. לוחצים על נקודה, וזהו. אפשר גם לגרור את הכלי עם האצבע או העכבר.' },
       { icon: '🏆', title: 'צוברים נקודות ודרגות', text: 'על כל שיעור, חידה וניצחון מקבלים נקודות ניסיון ועולים בדרגה – מטירון ועד רב-אמן. תרגלו כל יום כדי לשמור על הרצף 🔥' },
     ];
@@ -191,7 +191,7 @@
   // ================= בית =================
   function nextThing() {
     const l = LESSONS.find((x) => !progress.lessons[x.id]);
-    if (l) return { go: 'lesson/' + l.id, kind: 'שיעור יסודות', name: l.name, icon: l.icon };
+    if (l) return { go: 'lesson/' + l.id, kind: 'שיעור', name: l.name, icon: l.icon };
     const o = OPENINGS.find((x) => !progress.openings[x.id]);
     if (o) return { go: 'opening/' + o.id, kind: 'פתיחה', name: o.name, icon: '♜' };
     const e = ENDGAMES.find((x) => !progress.endgames[x.id]);
@@ -226,7 +226,7 @@
       </section>
       <h2 class="section-title">ההתקדמות שלי</h2>
       <section class="tiles">
-        ${tile('learn/basics', ring(cnt(progress.lessons), LESSONS.length), 'יסודות')}
+        ${tile('learn/basics', ring(cnt(progress.lessons), LESSONS.length), 'שיעורים')}
         ${tile('learn/openings', ring(cnt(progress.openings), OPENINGS.length), 'פתיחות')}
         ${tile('learn/endgames', ring(cnt(progress.endgames), ENDGAMES.length), 'סיומים')}
         ${tile('puzzles', ring(cnt(progress.puzzles), PUZZLES.length), 'חידות')}
@@ -244,18 +244,24 @@
   let learnTab = 'basics', levelFilter = 'all';
   function learn(sub) {
     if (sub) learnTab = sub;
-    const filters = ['all', 'beginner', 'intermediate', 'advanced'];
-    const seg = `<div class="segmented">${[['basics', 'יסודות'], ['openings', 'פתיחות'], ['endgames', 'סיומים']].map(([k, v]) => `<button class="${k === learnTab ? 'on' : ''}" data-go="learn/${k}">${v}</button>`).join('')}</div>`;
+    const filters = ['all', 'beginner', 'intermediate', 'advanced', 'expert'];
+    const seg = `<div class="segmented">${[['basics', 'שיעורים'], ['openings', 'פתיחות'], ['endgames', 'סיומים']].map(([k, v]) => `<button class="${k === learnTab ? 'on' : ''}" data-go="learn/${k}">${v}</button>`).join('')}</div>`;
     const filterBar = `<div class="chips">${filters.map((f) => `<button class="filter${f === levelFilter ? ' on' : ''}" data-f="${f}">${f === 'all' ? 'הכול' : LEVELS[f]}</button>`).join('')}</div>`;
     let body = '';
     if (learnTab === 'basics') {
       const done = Object.keys(progress.lessons).length;
-      body = `<p class="lead">כל מה שצריך כדי להתחיל: איך כל כלי זז, החוקים המיוחדים, ואיך חושבים על מהלך. ${done}/${LESSONS.length} הושלמו.</p>
-        <div class="lesson-grid">${LESSONS.map((l, i) => `
-          <button class="lesson-card${progress.lessons[l.id] ? ' done' : ''}" data-go="lesson/${l.id}">
-            <span class="lc-num">${i + 1}</span><span class="lc-icon">${l.icon}</span>
-            <strong>${l.name}</strong><small>${l.desc}</small>${progress.lessons[l.id] ? '<span class="lc-check">✓</span>' : ''}
-          </button>`).join('')}</div>`;
+      let n = 0;
+      body = `<p class="lead">מסלול לימוד מלא – מהחוקים הראשונים ועד מושגים של מומחים. התחילו מהמסלול שמתאים לרמה שלכם. ${done}/${LESSONS.length} שיעורים הושלמו.</p>` +
+        window.LESSON_TRACKS.map((t) => {
+          const list = LESSONS.filter((l) => l.track === t.id);
+          const d = list.filter((l) => progress.lessons[l.id]).length;
+          return `<section class="track"><div class="track-head"><div><h2>${t.name}</h2><small class="muted">${t.desc}</small></div>${levelChip(t.level)}<span class="track-count">${d}/${list.length}</span></div>
+          <div class="lesson-grid">${list.map((l) => { n++; return `
+            <button class="lesson-card${progress.lessons[l.id] ? ' done' : ''}" data-go="lesson/${l.id}">
+              <span class="lc-num">${n}</span><span class="lc-icon">${l.icon}</span>
+              <strong>${l.name}</strong><small>${l.desc}</small>${progress.lessons[l.id] ? '<span class="lc-check">✓</span>' : ''}
+            </button>`; }).join('')}</div></section>`;
+        }).join('');
     } else {
       const items = learnTab === 'openings' ? OPENINGS : ENDGAMES;
       const shown = items.filter((x) => levelFilter === 'all' || x.level === levelFilter);
@@ -509,7 +515,7 @@
   // ================= חידות =================
   function puzzles() {
     const dp = dailyPuzzle(), dailyDone = !!progress.daily[today()];
-    const filters = ['all', 'beginner', 'intermediate', 'advanced'];
+    const filters = ['all', 'beginner', 'intermediate', 'advanced', 'expert'];
     const shown = PUZZLES.filter((x) => levelFilter === 'all' || x.level === levelFilter);
     const solved = Object.keys(progress.puzzles).length;
     shell({ tab: 'puzzles', title: 'חידות טקטיות' }, `
@@ -564,7 +570,8 @@
     function userMove(mv) {
       const test = game.clone(), made = test.move(mv);
       if (!made) return;
-      const ok = options(step).some((s) => clean(s) === clean(made.san)) || (step === pz.solution.length - 1 && test.isCheckmate());
+      // אם הפתרון הרשום הוא מט – חייבים לתת מט בפועל; וכל מט בצעד האחרון מתקבל
+      const ok = options(step).some((s) => clean(s) === clean(made.san) && (!s.includes('#') || test.isCheckmate())) || (step === pz.solution.length - 1 && test.isCheckmate());
       if (!ok) {
         failed = true; Sound.bad(); shake(board);
         toast(`${made.san} – לא המהלך הנכון. נסו שוב`, 'bad');
@@ -587,7 +594,10 @@
     $('#show').onclick = () => {
       if (step >= pz.solution.length || game.turn !== me) return;
       failed = true;
-      const m = game.clone().move(options(step)[0]);
+      // הפתרון הראשון שחוקי כאן (ואם צריך מט – שבאמת נותן מט)
+      let m = null;
+      for (const o of options(step)) { const c = game.clone(), r = c.move(o); if (r && (!o.includes('#') || c.isCheckmate())) { m = r; break; } }
+      if (!m && step === pz.solution.length - 1) m = game.moves().find((x) => x.san.endsWith('#')) || null;
       if (m) board.setArrows([[m.from, m.to]]);
     };
     start();
@@ -600,6 +610,7 @@
     3: { depth: 3, timeMs: 800, noise: 50 },
     4: { depth: 4, timeMs: 1200, noise: 0 },
     5: { depth: 7, timeMs: 2500, noise: 0 },
+    6: { depth: 12, timeMs: 5000, noise: 0 },
   };
   const LEVEL_INFO = {
     1: ['מתחיל', 'עושה הרבה טעויות. מושלם לשיעורים הראשונים.'],
@@ -607,6 +618,7 @@
     3: ['בינוני', 'לא מוותר על כלים בחינם.'],
     4: ['חזק', 'רואה כמה מהלכים קדימה.'],
     5: ['מומחה', 'חושב לעומק – אתגר אמיתי.'],
+    6: ['אלוף', 'חושב עד 5 שניות על כל מהלך. רק לאמיצים.'],
   };
   const GKEY = 'ca-game';
   const playPrefs = Object.assign({ color: 'w', level: 2 }, JSON.parse(localStorage.getItem('ca-play') || '{}'));
@@ -618,7 +630,7 @@
       <div class="color-pick">${[['w', 'לבן', 'K'], ['b', 'שחור', 'k'], ['r', 'אקראי', null]].map(([c, n, p]) => `
         <button class="color-opt${playPrefs.color === c ? ' on' : ''}" data-c="${c}">${p ? Board.pieceSvg(p) : '<span class="rnd">?</span>'}<span>${n}</span></button>`).join('')}</div>
       <h2 class="section-title">בחרו רמה</h2>
-      <div class="level-list">${[1, 2, 3, 4, 5].map((l) => `
+      <div class="level-list">${[1, 2, 3, 4, 5, 6].map((l) => `
         <button class="level-opt${playPrefs.level === l ? ' on' : ''}" data-l="${l}"><span class="lvl-num">${l}</span><span class="row-main"><strong>${LEVEL_INFO[l][0]}</strong><small>${LEVEL_INFO[l][1]}</small></span></button>`).join('')}</div>
       <button class="btn primary big block" id="start">התחילו משחק חדש</button>
       <p class="muted small center">ניצחונות: ${progress.games.w} · תיקו: ${progress.games.d} · הפסדים: ${progress.games.l}</p>`);
@@ -766,7 +778,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 2.0 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 3.0 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));
@@ -781,7 +793,8 @@
     shell({ back: 'profile', title: 'מדריך לאפליקציה' }, `<div class="guide">
       <p class="lead">כל מה שצריך לדעת על האפליקציה. לחצו על נושא כדי לפתוח אותו.</p>
       ${sec('👆', 'איך מזיזים כלים', '<p>לוחצים על כלי שלכם – הוא מסומן, ונקודות מופיעות על המשבצות שהוא יכול לזוז אליהן (עיגול = אכילה). לוחצים על המשבצת הרצויה. אפשר גם לגרור את הכלי.</p><p>כשרגלי מגיע לשורה האחרונה – נפתח חלון לבחירת הכלי החדש.</p>')}
-      ${sec('🎓', 'יסודות – למתחילים', '<p>12 שיעורים קצרים שמלמדים את כל החוקים: איך כל כלי זז, הצרחה, הכאה דרך הילוכו, הכתרה, שח, מט ופט, ערך הכלים ועקרונות חשיבה.</p><p>בחלק מהשלבים יש <b>משימה</b>: צריך לבצע מהלך על הלוח כדי להמשיך. כל שיעור שהושלם נותן 20 נקודות.</p>')}
+      ${sec('🎓', 'שיעורים – לכל הרמות', `<p>${LESSONS.length} שיעורים, מחולקים ל-6 מסלולים:</p><ul>${window.LESSON_TRACKS.map((t) => `<li><b>${t.name}</b> (${LEVELS[t.level]}) – ${t.desc}</li>`).join('')}</ul><p>בחלק מהשלבים יש <b>משימה</b>: צריך לבצע מהלך על הלוח כדי להמשיך. כל שיעור שהושלם נותן 20 נקודות. מי שכבר יודע לשחק יכול לדלג ישר למסלול שמתאים לו.</p>`)}
+      ${sec('📶', 'הרמות', '<p>כל התוכן מסומן ב-4 רמות: <b>מתחילים</b> (חוקים ורעיונות בסיסיים), <b>בינוניים</b> (טקטיקה ודפוסי מט), <b>מתקדמים</b> (אסטרטגיה ותורת הסיומים) ו<b>מומחים</b> (פתיחות עמוקות, קומבינציות היסטוריות וטכניקות קשות). בכל רשימה אפשר לסנן לפי רמה.</p><p>המחשב משחק ב-6 רמות, מ"מתחיל" ועד "אלוף".</p>')}
       ${sec('♜', 'פתיחות', '<p>הפתיחה היא תחילת המשחק. לכל פתיחה שני מצבים:</p><ul><li><b>לימוד</b> – עוברים מהלך-מהלך. החץ הירוק מראה מה יקרה, וההסבר אומר למה.</li><li><b>תרגול</b> – אתם משחקים את המהלכים שלכם, והמחשב משחק את הצד השני. 0 טעויות = 3 כוכבים.</li></ul><p>רמז בתרגול נספר כטעות.</p>')}
       ${sec('♚', 'סיומים', '<p>עמדות מסוף המשחק שכל שחקן צריך להכיר. יש שני סוגים:</p><ul><li><b>תקיפה</b> – לתת מט, להכתיר רגלי או לעצור רגלי של היריב.</li><li><b>הגנה</b> – המחשב תוקף, ואתם צריכים להחזיק מעמד מספר מהלכים בלי להפסיד.</li></ul><p>"טיפ" נותן הסבר על השיטה, "רמז" מראה מהלך טוב.</p>')}
       ${sec('🧩', 'חידות', '<p>בכל חידה יש מהלך מנצח. כשתמצאו אותו, היריב יגיב (אם צריך) ותמשיכו עד הסוף. אחרי הפתרון מופיע הסבר: <b>למה זה עובד</b>.</p><p>חידה שנפתרת בניסיון הראשון בלי רמזים מסומנת ב-✓. כל יום יש <b>חידת יום</b> עם בונוס.</p>')}

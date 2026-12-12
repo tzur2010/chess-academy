@@ -297,3 +297,14 @@ h1, h2 { margin: 0; }
   .daily-board { width: 104px; }
   .appbar h1 { font-size: 21px; }
 }
+
+/* ===== מסלולי שיעורים + רמת מומחים ===== */
+.lv-expert { background: #e8defa; color: #5b2fa8; }
+[data-theme="dark"] .lv-expert { background: #2d2245; color: #c4a8f5; }
+.track { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.track-head { display: flex; align-items: center; gap: 10px; }
+.track-head > div { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.track-head h2 { font-size: 18px; font-weight: 800; }
+.track-count { font-weight: 700; color: var(--muted); font-size: 14px; }
+.chips { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+.filter { white-space: nowrap; }

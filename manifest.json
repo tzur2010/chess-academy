@@ -1,0 +1,15 @@
+{
+  "name": "אקדמיית שחמט",
+  "short_name": "שחמט",
+  "description": "לומדים פתיחות, סיומים וטקטיקה ומשחקים נגד המחשב",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#1f2a24",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

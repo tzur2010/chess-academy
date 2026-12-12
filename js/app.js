@@ -109,17 +109,18 @@
     return `<svg class="ring-svg" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" class="ring-bg"/><circle cx="26" cy="26" r="22" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
       <text x="26" y="30" text-anchor="middle">${label || done + '/' + total}</text></svg>`;
   }
-  function moveListHtml(game) {
+  function moveListHtml(game, cur) {
     const hist = game.history;
+    if (cur === undefined) cur = hist.length - 1;
     if (!hist.length) return '<span class="muted">עוד לא שוחקו מהלכים</span>';
     const parts = game.startFen.split(' ');
     const n0 = parseInt(parts[5] || '1', 10), blackFirst = parts[1] === 'b';
     let out = '';
     hist.forEach((m, i) => {
       const ply = i + (blackFirst ? 1 : 0);
-      if (ply % 2 === 0) out += `<span class="num">${n0 + ply / 2}.</span>`;
+      if (ply % 2 === 0) out += ` <span class="num">${n0 + ply / 2}.</span>`;
       else if (i === 0) out += `<span class="num">${n0}…</span>`;
-      out += `<span class="mv${i === hist.length - 1 ? ' cur' : ''}">${m.san}</span>`;
+      out += `<span class="mv${i === cur ? ' cur' : ''}" data-i="${i}">${m.san}</span> `;
     });
     return out;
   }
@@ -148,7 +149,7 @@
     $$('.modal-back').forEach((m) => m.remove());
     const [name, id] = (location.hash.slice(1) || 'home').split('/');
     if (!progress.onboarded && name !== 'welcome') { location.replace('#welcome'); return; }
-    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, profile, guide, welcome };
+    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, analysis, profile, guide, welcome };
     (views[name] || home)(id);
     window.scrollTo(0, 0);
   }
@@ -285,9 +286,11 @@
   }
 
   // ---------- מסך עם לוח ----------
+  // הלוח מקבל את כל הגובה הפנוי: --chrome = כמה גובה תופס כל השאר (כותרת, פסים מעל ומתחת)
   function boardShell(opts, panel) {
+    const chrome = 92 + (opts.above ? (opts.aboveH || 52) : 0) + (opts.below ? (opts.belowH || 52) : 0);
     shell(opts, `<div class="stage">
-      <div class="board-col">${opts.above || ''}<div id="board"></div>${opts.below || ''}</div>
+      <div class="board-col" style="--chrome:${chrome}px">${opts.above || ''}<div class="board-wrap">${opts.side || ''}<div id="board"></div></div>${opts.below || ''}</div>
       <section class="panel">${panel}</section></div>`);
   }
 
@@ -603,14 +606,14 @@
     start();
   }
 
-  // ================= משחק נגד המחשב =================
+  // ================= משחק: נגד המחשב / נגד חבר, שעון, ניווט במהלכים =================
   const LEVEL_OPTS = {
     1: { depth: 1, timeMs: 300, noise: 350 },
     2: { depth: 2, timeMs: 500, noise: 150 },
     3: { depth: 3, timeMs: 800, noise: 50 },
     4: { depth: 4, timeMs: 1200, noise: 0 },
     5: { depth: 7, timeMs: 2500, noise: 0 },
-    6: { depth: 12, timeMs: 5000, noise: 0 },
+    6: { depth: 20, timeMs: 5000, noise: 0 },
   };
   const LEVEL_INFO = {
     1: ['מתחיל', 'עושה הרבה טעויות. מושלם לשיעורים הראשונים.'],
@@ -620,27 +623,158 @@
     5: ['מומחה', 'חושב לעומק – אתגר אמיתי.'],
     6: ['אלוף', 'חושב עד 5 שניות על כל מהלך. רק לאמיצים.'],
   };
+  const TIME_CONTROLS = [['0', 'בלי שעון'], ['1+0', 'דקה'], ['3+2', '3+2'], ['5+0', '5 דק׳'], ['10+0', '10 דק׳'], ['15+10', '15+10'], ['30+0', '30 דק׳']];
+  const parseTC = (tc) => { if (!tc || tc === '0') return null; const [m, inc] = tc.split('+').map(Number); return { base: m * 60000, inc: (inc || 0) * 1000 }; };
+  function fmtClock(ms) {
+    ms = Math.max(0, ms);
+    if (ms < 10000) return (Math.floor(ms / 100) / 10).toFixed(1);
+    const s = Math.ceil(ms / 1000);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+  const sideName = (c) => (c === 'w' ? 'לבן' : 'שחור');
+
+  function pgnOf(game, headers) {
+    const h = Object.assign({ Event: 'Chess Academy', Date: today().replace(/-/g, '.'), White: '?', Black: '?', Result: '*' }, headers);
+    if (game.startFen !== Chess.START_FEN) { h.SetUp = '1'; h.FEN = game.startFen; }
+    const parts = game.startFen.split(' ');
+    const n0 = parseInt(parts[5] || '1', 10), bf = parts[1] === 'b';
+    let body = '';
+    game.history.forEach((m, i) => {
+      const ply = i + (bf ? 1 : 0);
+      if (ply % 2 === 0) body += (n0 + ply / 2) + '. ';
+      else if (i === 0) body += n0 + '... ';
+      body += m.san + ' ';
+    });
+    return Object.entries(h).map(([k, v]) => `[${k} "${v}"]`).join('\n') + '\n\n' + body + h.Result;
+  }
+  function copyText(text, msg) {
+    const fallback = () => askText('העתיקו את הטקסט', text, true);
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => toast(msg || 'הועתק ✓'), fallback);
+    else fallback();
+  }
+  // חלון עם תיבת טקסט (להדבקה או להעתקה)
+  function askText(title, value, readOnly) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-back';
+      wrap.innerHTML = `<div class="modal pop"><div class="modal-title">${title}</div>
+        <textarea class="textarea" spellcheck="false" ${readOnly ? 'readonly' : 'placeholder="הדביקו כאן FEN או PGN"'}>${esc(value || '')}</textarea>
+        <div class="modal-actions">${readOnly ? '<button class="btn primary" data-a="close">סגירה</button>' : '<button class="btn primary" data-a="ok">טעינה</button><button class="btn" data-a="close">ביטול</button>'}</div></div>`;
+      const ta = $('textarea', wrap);
+      wrap.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-a]');
+        if (!b && e.target !== wrap) return;
+        wrap.remove();
+        resolve(b && b.dataset.a === 'ok' ? ta.value : null);
+      });
+      document.body.appendChild(wrap);
+      if (readOnly) { ta.focus(); ta.select(); } else ta.focus();
+    });
+  }
+  // קורא FEN או PGN; מחזיר משחק חדש או הודעת שגיאה
+  function parseGameText(t) {
+    t = (t || '').trim();
+    if (!t) return { error: 'לא הודבק כלום' };
+    const fenRe = /^\s*([pnbrqkPNBRQK1-8]+\/){7}[pnbrqkPNBRQK1-8]+(\s+[wb])?/;
+    const valid = (g) => {
+      const kings = g.board.filter((p) => p === 'K').length + ':' + g.board.filter((p) => p === 'k').length;
+      if (kings !== '1:1') return 'בעמדה חייב להיות מלך אחד לכל צד';
+      if (g.inCheck(g.turn === 'w' ? 'b' : 'w')) return 'הצד שלא בתור נמצא בשח – העמדה לא חוקית';
+      return null;
+    };
+    if (fenRe.test(t) && !t.includes('[')) {
+      const g = new Chess(t.split('\n')[0]);
+      const err = valid(g);
+      return err ? { error: err } : { game: g };
+    }
+    const fenTag = t.match(/\[FEN\s+"([^"]+)"\]/);
+    const g = new Chess(fenTag ? fenTag[1] : undefined);
+    if (fenTag) { const err = valid(g); if (err) return { error: err }; }
+    let body = t.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
+    let prev; do { prev = body; body = body.replace(/\([^()]*\)/g, ' '); } while (body !== prev);
+    body = body.replace(/\$\d+/g, ' ').replace(/\d+\.(\.\.)?/g, ' ').replace(/(1-0|0-1|1\/2-1\/2|\*)\s*$/, ' ');
+    const tokens = body.split(/\s+/).filter(Boolean);
+    let n = 0;
+    for (const tok of tokens) {
+      const san = tok.replace(/[!?]+/g, '').replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O');
+      if (!g.move(san)) return n ? { game: g, warn: `נטענו ${n} מהלכים; המהלך "${tok}" לא חוקי ולכן העצירה שם.` } : { error: `המהלך "${tok}" לא חוקי` };
+      n++;
+    }
+    if (!n && !fenTag) return { error: 'לא זוהה FEN או PGN' };
+    return { game: g };
+  }
+
+  // מנוע ניתוח: כל בקשה חדשה מבטלת את הקודמת (כדי שהניתוח תמיד יתאים לעמדה שעל הלוח)
+  let aWorker = null;
+  function analyse(fen, opts) {
+    if (aWorker) { aWorker.terminate(); aWorker = null; }
+    return new Promise((resolve) => {
+      let w = null;
+      try { w = new Worker('js/engine-worker.js'); } catch (e) { w = null; }
+      if (!w) { setTimeout(() => resolve(window.Engine.search(fen, opts)), 30); return; }
+      aWorker = w;
+      w.onmessage = (e) => { resolve(e.data.result); w.terminate(); if (aWorker === w) aWorker = null; };
+      w.onerror = () => { w.terminate(); if (aWorker === w) aWorker = null; resolve(window.Engine.search(fen, opts)); };
+      w.postMessage({ id: 1, fen, opts });
+    });
+  }
+  const isMate = (s) => Math.abs(s) > window.Engine.MATE - 1000;
+  function fmtEval(s) {
+    if (isMate(s)) { const n = Math.ceil((window.Engine.MATE - Math.abs(s)) / 2); return (s > 0 ? '#' : '#-') + n; }
+    const v = s / 100;
+    return (v > 0 ? '+' : '') + v.toFixed(1);
+  }
+  function verdict(s) {
+    if (isMate(s)) return `ל${s > 0 ? 'לבן' : 'שחור'} יש מט כפוי!`;
+    const a = Math.abs(s), who = s > 0 ? 'ללבן' : 'לשחור';
+    if (a < 40) return 'העמדה שקולה';
+    if (a < 120) return `יתרון קל ${who}`;
+    if (a < 300) return `יתרון ברור ${who}`;
+    return `יתרון מכריע ${who}`;
+  }
+
   const GKEY = 'ca-game';
-  const playPrefs = Object.assign({ color: 'w', level: 2 }, JSON.parse(localStorage.getItem('ca-play') || '{}'));
+  const playPrefs = Object.assign({ color: 'w', level: 2, mode: 'cpu', time: '0', autoFlip: false }, JSON.parse(localStorage.getItem('ca-play') || '{}'));
+  function startGame(o) {
+    const tc = o.tc === undefined ? parseTC(playPrefs.time) : o.tc;
+    localStorage.setItem(GKEY, JSON.stringify(Object.assign({ mode: 'cpu', color: 'w', level: playPrefs.level, autoFlip: false, tc, clock: tc ? { w: tc.base, b: tc.base } : null, moves: [] }, o, { tc })));
+    if (location.hash === '#game') route(); else location.hash = 'game';
+  }
   function play() {
     const saved = JSON.parse(localStorage.getItem(GKEY) || 'null');
-    shell({ tab: 'play', title: 'משחק נגד המחשב' }, `
+    shell({ tab: 'play', title: 'משחק' }, `
       ${saved ? `<button class="continue-card" data-go="game"><span class="cc-icon">♟</span><span class="cc-body"><small>משחק פתוח</small><strong>להמשיך את המשחק (${saved.moves.length} מהלכים)</strong></span><span class="cc-arrow">‹</span></button>` : ''}
-      <h2 class="section-title">בחרו צבע</h2>
-      <div class="color-pick">${[['w', 'לבן', 'K'], ['b', 'שחור', 'k'], ['r', 'אקראי', null]].map(([c, n, p]) => `
-        <button class="color-opt${playPrefs.color === c ? ' on' : ''}" data-c="${c}">${p ? Board.pieceSvg(p) : '<span class="rnd">?</span>'}<span>${n}</span></button>`).join('')}</div>
-      <h2 class="section-title">בחרו רמה</h2>
-      <div class="level-list">${[1, 2, 3, 4, 5, 6].map((l) => `
-        <button class="level-opt${playPrefs.level === l ? ' on' : ''}" data-l="${l}"><span class="lvl-num">${l}</span><span class="row-main"><strong>${LEVEL_INFO[l][0]}</strong><small>${LEVEL_INFO[l][1]}</small></span></button>`).join('')}</div>
+      <div class="segmented" id="mode">${[['cpu', '🤖 נגד המחשב'], ['friend', '👥 נגד חבר']].map(([k, v]) => `<button class="${playPrefs.mode === k ? 'on' : ''}" data-m="${k}">${v}</button>`).join('')}</div>
+      <div id="cpu-only">
+        <h2 class="section-title">בחרו צבע</h2>
+        <div class="color-pick">${[['w', 'לבן', 'K'], ['b', 'שחור', 'k'], ['r', 'אקראי', null]].map(([c, n, p]) => `
+          <button class="color-opt${playPrefs.color === c ? ' on' : ''}" data-c="${c}">${p ? Board.pieceSvg(p) : '<span class="rnd">?</span>'}<span>${n}</span></button>`).join('')}</div>
+        <h2 class="section-title">בחרו רמה</h2>
+        <div class="level-list">${[1, 2, 3, 4, 5, 6].map((l) => `
+          <button class="level-opt${playPrefs.level === l ? ' on' : ''}" data-l="${l}"><span class="lvl-num">${l}</span><span class="row-main"><strong>${LEVEL_INFO[l][0]}</strong><small>${LEVEL_INFO[l][1]}</small></span></button>`).join('')}</div>
+      </div>
+      <div id="friend-only">
+        <p class="lead">שני שחקנים על אותו מכשיר – מעבירים את הטלפון או משחקים מול המחשב על השולחן. הלבן מתחיל.</p>
+        <section class="settings"><label class="setting-row"><span><strong>סיבוב אוטומטי של הלוח</strong><small>אחרי כל מהלך הלוח מסתובב לשחקן שתורו</small></span><input type="checkbox" class="switch" id="autoflip" ${playPrefs.autoFlip ? 'checked' : ''}></label></section>
+      </div>
+      <h2 class="section-title">שעון</h2>
+      <div class="chips wrap">${TIME_CONTROLS.map(([k, v]) => `<button class="filter${playPrefs.time === k ? ' on' : ''}" data-t="${k}"><bdi>${v}</bdi></button>`).join('')}</div>
+      <p class="muted small" style="margin:0">"3+2" = שלוש דקות לכל שחקן, ועוד 2 שניות על כל מהלך.</p>
       <button class="btn primary big block" id="start">התחילו משחק חדש</button>
-      <p class="muted small center">ניצחונות: ${progress.games.w} · תיקו: ${progress.games.d} · הפסדים: ${progress.games.l}</p>`);
+      <button class="row" data-go="analysis"><span class="row-icon">🔍</span><span class="row-main"><strong>לוח ניתוח</strong><small>מזיזים כלים בחופשיות, טוענים עמדה או משחק, והמחשב מראה מי עדיף ומה המהלך הטוב ביותר</small></span><span class="cc-arrow">‹</span></button>
+      <p class="muted small center">נגד המחשב – ניצחונות: ${progress.games.w} · תיקו: ${progress.games.d} · הפסדים: ${progress.games.l}</p>`);
     const persist = () => localStorage.setItem('ca-play', JSON.stringify(playPrefs));
+    const showMode = () => { $('#cpu-only').hidden = playPrefs.mode !== 'cpu'; $('#friend-only').hidden = playPrefs.mode !== 'friend'; };
+    showMode();
+    $$('[data-m]').forEach((b) => b.addEventListener('click', () => { playPrefs.mode = b.dataset.m; persist(); $$('[data-m]').forEach((x) => x.classList.toggle('on', x === b)); showMode(); }));
     $$('[data-c]').forEach((b) => b.addEventListener('click', () => { playPrefs.color = b.dataset.c; persist(); $$('[data-c]').forEach((x) => x.classList.toggle('on', x === b)); }));
     $$('[data-l]').forEach((b) => b.addEventListener('click', () => { playPrefs.level = +b.dataset.l; persist(); $$('[data-l]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $$('[data-t]').forEach((b) => b.addEventListener('click', () => { playPrefs.time = b.dataset.t; persist(); $$('[data-t]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#autoflip').onchange = (e) => { playPrefs.autoFlip = e.target.checked; persist(); };
     $('#start').onclick = () => {
-      const color = playPrefs.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : playPrefs.color;
-      localStorage.setItem(GKEY, JSON.stringify({ color, level: playPrefs.level, moves: [] }));
-      location.hash = 'game';
+      const friend = playPrefs.mode === 'friend';
+      const color = friend ? 'w' : playPrefs.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : playPrefs.color;
+      startGame({ mode: playPrefs.mode, color, level: playPrefs.level, autoFlip: friend && playPrefs.autoFlip });
     };
   }
 
@@ -648,100 +782,343 @@
   function gameView() {
     const st = JSON.parse(localStorage.getItem(GKEY) || 'null');
     if (!st) { location.replace('#play'); return; }
-    let alive = true, busy = false, over = false;
-    const game = new Chess();
+    const friend = st.mode === 'friend';
+    let alive = true, busy = false, over = false, overText = '', result = '*', view = null, timer = null;
+    const game = new Chess(st.startFen);
     st.moves.forEach((s) => game.move(s));
-    cleanup = () => { alive = false; };
-    const youColor = st.color, cpuColor = youColor === 'w' ? 'b' : 'w';
-    const bar = (who) => `<div class="player-bar" id="bar-${who}"><span class="avatar">${who === 'cpu' ? '🤖' : '🙂'}</span><span class="pname">${who === 'cpu' ? 'מחשב · ' + LEVEL_INFO[st.level][0] : 'אתם'}</span><span class="captured" id="cap-${who}"></span></div>`;
-    boardShell({ back: 'play', title: 'משחק', above: bar('cpu'), below: bar('you') }, `
+    cleanup = () => { alive = false; clearInterval(timer); document.removeEventListener('keydown', onKey); };
+    const youColor = st.color, cpuColor = friend ? null : youColor === 'w' ? 'b' : 'w';
+    const human = (c) => friend || c === youColor;
+    const clock = st.clock;
+    let tickFrom = Date.now();
+    const bar = (pos) => `<div class="player-bar" id="bar-${pos}"><span class="avatar"></span><span class="pname"></span><span class="captured"></span>${clock ? '<span class="clock"></span>' : ''}</div>`;
+    boardShell({ back: 'play', title: friend ? 'משחק נגד חבר' : 'משחק נגד המחשב', above: bar('top'), below: bar('bottom') }, `
       <div class="note" id="note"></div>
+      <div class="navrow">
+        <button class="btn" data-nav="first" title="להתחלה" aria-label="להתחלה">⏮</button><button class="btn" data-nav="prev" title="מהלך אחורה" aria-label="אחורה">◀</button>
+        <button class="btn" data-nav="next" title="מהלך קדימה" aria-label="קדימה">▶</button><button class="btn" data-nav="last" title="לעמדה הנוכחית" aria-label="לסוף">⏭</button>
+      </div>
       <div class="moves tall" id="moves"></div>
       <div class="controls">
-        <button class="btn" id="undo">↶ בטל מהלך</button><button class="btn" id="hint">💡 רמז</button>
+        <button class="btn" id="undo">↶ בטל מהלך</button>${friend ? '<button class="btn" id="draw">🤝 תיקו</button>' : '<button class="btn" id="hint">💡 רמז</button>'}
         <button class="btn" id="flip">⇅ סובב</button><button class="btn" id="resign">🏳️ כניעה</button>
+        <button class="btn" id="pgn">📋 PGN</button><button class="btn" id="analyze">🔍 ניתוח</button>
       </div>
       <button class="btn primary block" id="new">משחק חדש</button>`);
-    const board = new Board($('#board'), { onMove: userMove, canMove: (t) => t === youColor && !busy && !over });
-    const persist = () => { if (!over) localStorage.setItem(GKEY, JSON.stringify(Object.assign(st, { moves: game.history.map((m) => m.san) }))); };
+    const board = new Board($('#board'), { onMove: userMove, canMove: (t) => human(t) && !busy && !over && view === null });
+    const persist = () => { if (!over) { st.moves = game.history.map((m) => m.san); localStorage.setItem(GKEY, JSON.stringify(st)); } };
+
+    // ---- שעון ----
+    const running = () => !!clock && !over && game.history.length > 0;
+    function charge() {
+      const now = Date.now();
+      if (running()) clock[game.turn] -= now - tickFrom;
+      tickFrom = now;
+    }
+    function clocks() {
+      if (!clock) return;
+      for (const pos of ['top', 'bottom']) {
+        const el = $('#bar-' + pos), c = el.dataset.color, on = running() && game.turn === c;
+        const ms = clock[c] - (on ? Date.now() - tickFrom : 0);
+        const ce = $('.clock', el);
+        ce.textContent = fmtClock(ms);
+        ce.classList.toggle('on', on);
+        ce.classList.toggle('low', ms < 20000);
+      }
+    }
+    if (clock) timer = setInterval(() => {
+      if (!alive || !running()) return;
+      if (clock[game.turn] - (Date.now() - tickFrom) <= 0) { charge(); clock[game.turn] = 0; flag(game.turn); }
+      clocks();
+    }, 100);
+    function flag(c) {
+      if (over) return;
+      const o = c === 'w' ? 'b' : 'w';
+      const onlyKing = !game.board.some((p) => p && Chess.colorOf(p) === o && p.toLowerCase() !== 'k');
+      finish(onlyKing ? 'd' : o, onlyKing ? `נגמר הזמן ל${sideName(c)}, אבל ל${sideName(o)} אין חומר לנצח – תיקו.` : `נגמר הזמן ל${sideName(c)}.`);
+    }
+
+    // ---- סיום משחק ----
+    function finish(winner, text) {
+      if (over) return;
+      over = true; busy = false; overText = text; clearInterval(timer);
+      result = winner === 'd' ? '1/2-1/2' : winner === 'w' ? '1-0' : '0-1';
+      localStorage.removeItem(GKEY);
+      const after = [{ label: '🔍 לנתח את המשחק', fn: analyze }];
+      if (friend) {
+        Sound.good();
+        celebrate(winner === 'd' ? '🤝' : '🏆', winner === 'd' ? 'תיקו' : `ה${sideName(winner)} ניצח!`, text, [{ label: 'משחק חוזר', primary: true, fn: () => startGame({ mode: 'friend', color: 'w', autoFlip: st.autoFlip, tc: st.tc }) }].concat(after));
+      } else if (winner === 'd') {
+        progress.games.d++; save(); addXp(st.level * 5);
+        celebrate('🤝', 'תיקו', text, [{ label: 'משחק חדש', primary: true, go: 'play' }].concat(after));
+      } else if (winner === youColor) {
+        progress.games.w++; save(); Sound.good(); addXp(st.level * 15);
+        celebrate('🏆', 'ניצחתם!', `${text}<br>ניצחתם את המחשב ברמת <b>${LEVEL_INFO[st.level][0]}</b>.`, [{ label: 'משחק חדש', primary: true, go: 'play' }].concat(after));
+      } else {
+        progress.games.l++; save(); Sound.bad();
+        celebrate('🤖', 'המחשב ניצח', `${text}<br>לא נורא – כל הפסד הוא שיעור. נתחו את המשחק כדי לראות איפה טעיתם.`, [{ label: 'משחק חדש', primary: true, go: 'play' }].concat(after));
+      }
+      render();
+    }
+
+    // ---- תצוגה ----
+    function bars() {
+      const bottom = board.orientation, top = bottom === 'w' ? 'b' : 'w';
+      for (const [pos, c] of [['top', top], ['bottom', bottom]]) {
+        const el = $('#bar-' + pos);
+        el.dataset.color = c;
+        $('.avatar', el).innerHTML = friend ? Board.pieceSvg(c === 'w' ? 'K' : 'k') : c === cpuColor ? '🤖' : '🙂';
+        $('.pname', el).textContent = friend ? sideName(c) : c === cpuColor ? 'מחשב · ' + LEVEL_INFO[st.level][0] : 'אתם';
+      }
+      captured(); clocks();
+    }
     function captured() {
-      const count = { w: {}, b: {} };
-      const start = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+      const count = { w: {}, b: {} }, start = { p: 8, n: 2, b: 2, r: 2, q: 1 };
       for (const p of game.board) if (p) { const c = Chess.colorOf(p), t = p.toLowerCase(); count[c][t] = (count[c][t] || 0) + 1; }
-      let mat = { w: 0, b: 0 };
-      const lost = { w: '', b: '' };
+      const mat = { w: 0, b: 0 }, lost = { w: '', b: '' };
       for (const c of ['w', 'b']) for (const t of ['q', 'r', 'b', 'n', 'p']) {
         const miss = Math.max(0, start[t] - (count[c][t] || 0));
         for (let k = 0; k < miss; k++) lost[c] += Board.pieceSvg(c === 'w' ? t.toUpperCase() : t);
         mat[c] += (count[c][t] || 0) * VALUES[t];
       }
-      const diff = mat[youColor] - mat[cpuColor];
-      $('#cap-you').innerHTML = lost[cpuColor] + (diff > 0 ? `<b>+${diff}</b>` : '');
-      $('#cap-cpu').innerHTML = lost[youColor] + (diff < 0 ? `<b>+${-diff}</b>` : '');
-      $('#bar-cpu').classList.toggle('turn', game.turn === cpuColor && !over);
-      $('#bar-you').classList.toggle('turn', game.turn === youColor && !over);
+      for (const pos of ['top', 'bottom']) {
+        const el = $('#bar-' + pos), c = el.dataset.color, o = c === 'w' ? 'b' : 'w', diff = mat[c] - mat[o];
+        $('.captured', el).innerHTML = lost[o] + (diff > 0 ? `<b>+${diff}</b>` : '');
+        el.classList.toggle('turn', game.turn === c && !over);
+      }
     }
     function status() {
       const note = $('#note');
-      if (game.isGameOver()) {
-        if (!over) {
-          over = true;
-          localStorage.removeItem(GKEY);
-          if (game.isCheckmate()) {
-            const youWon = game.turn === cpuColor;
-            progress.games[youWon ? 'w' : 'l']++; save();
-            if (youWon) { Sound.good(); addXp(st.level * 15); celebrate('🏆', 'ניצחתם!', `ניצחתם את המחשב ברמת <b>${LEVEL_INFO[st.level][0]}</b>.`, [{ label: 'משחק חדש', primary: true, go: 'play' }, { label: 'לנתח את הלוח' }]); }
-            else { Sound.bad(); celebrate('🤖', 'המחשב ניצח', 'לא נורא – כל הפסד הוא שיעור. נסו רמה קלה יותר או חזרו על השיעורים.', [{ label: 'משחק חדש', primary: true, go: 'play' }, { label: 'לראות את הלוח' }]); }
-          } else { progress.games.d++; save(); addXp(st.level * 5); }
-        }
-        note.innerHTML = `<b>${game.resultText()}</b>`;
-      } else if (busy) note.innerHTML = '<span class="thinking">המחשב חושב</span>';
+      if (!over && game.isGameOver()) {
+        finish(game.isCheckmate() ? (game.turn === 'w' ? 'b' : 'w') : 'd', game.resultText());
+        return;
+      }
+      if (over) note.innerHTML = `<b>${overText}</b>`;
+      else if (busy) note.innerHTML = '<span class="thinking">המחשב חושב</span>';
+      else if (friend) note.innerHTML = (game.inCheck() ? '<b class="warn">שח!</b> ' : '') + `התור של ה<b>${sideName(game.turn)}</b>.`;
       else note.innerHTML = game.inCheck() ? '<b class="warn">שח!</b> התור שלכם – הצילו את המלך.' : 'התור שלכם.';
-      captured();
+      if (view !== null) note.innerHTML += '<br><small class="muted">מציגים עמדה קודמת. ⏭ חוזר לעמדה הנוכחית.</small>';
+    }
+    function shown() {
+      if (view === null) return game;
+      const g = new Chess(game.startFen);
+      for (let i = 0; i < view; i++) g.move(game.history[i].san);
+      return g;
     }
     function render(anim) {
-      board.set(game, null, { animate: anim }); board.setArrows([]);
-      const mv = $('#moves'); mv.innerHTML = moveListHtml(game); mv.scrollTop = mv.scrollHeight;
-      status();
+      board.set(shown(), null, { animate: anim }); board.setArrows([]);
+      const mv = $('#moves');
+      mv.innerHTML = moveListHtml(game, view === null ? game.history.length - 1 : view - 1);
+      if (view === null) mv.scrollTop = mv.scrollHeight;
+      bars(); status();
+    }
+    function go(to) {
+      const n = game.history.length;
+      let v = view === null ? n : view;
+      if (to === 'first') v = 0; else if (to === 'prev') v = Math.max(0, v - 1); else if (to === 'next') v = Math.min(n, v + 1); else if (to === 'last') v = n; else v = to;
+      const newView = v >= n ? null : v;
+      if (newView === view) return;
+      view = newView; render(to === 'next');
+    }
+    function onKey(e) {
+      if (e.target.closest && e.target.closest('input, textarea') || $('.modal-back')) return;
+      const k = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'first', Home: 'first', ArrowDown: 'last', End: 'last' }[e.key];
+      if (k) { e.preventDefault(); go(k); }
+    }
+    document.addEventListener('keydown', onKey);
+    $$('[data-nav]').forEach((b) => { b.onclick = () => go(b.dataset.nav); });
+    $('#moves').addEventListener('click', (e) => { const m = e.target.closest('[data-i]'); if (m) go(+m.dataset.i + 1); });
+
+    // ---- מהלכים ----
+    function applyMove(mv) {
+      const mover = game.turn;
+      charge();
+      const m = game.move(mv);
+      if (!m) return null;
+      if (clock) clock[mover] += st.tc.inc;
+      Sound.forMove(m, game);
+      if (st.autoFlip) board.orientation = game.turn;
+      persist();
+      return m;
     }
     async function computer() {
-      if (game.isGameOver() || game.turn !== cpuColor || over) return;
+      if (friend || over || game.isGameOver() || game.turn !== cpuColor) return;
       busy = true; status();
-      const fenAt = game.fen();
-      const res = await think(fenAt, Object.assign({ avoidPositions: game.positions }, LEVEL_OPTS[st.level]));
-      if (!alive || game.fen() !== fenAt) return;
-      const m = res ? game.move({ from: res.from, to: res.to, promotion: res.promotion }) : null;
-      busy = false; if (m) Sound.forMove(m, game);
-      persist(); render(true);
+      const fenAt = game.fen(), t0 = Date.now();
+      const o = Object.assign({ avoidPositions: game.positions }, LEVEL_OPTS[st.level]);
+      if (clock) o.timeMs = Math.max(120, Math.min(o.timeMs, clock[cpuColor] / 30));
+      const res = await think(fenAt, o);
+      const wait = 350 - (Date.now() - t0);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (!alive || over || game.fen() !== fenAt) return;
+      busy = false;
+      if (res) applyMove({ from: res.from, to: res.to, promotion: res.promotion });
+      render(view === null);
     }
     function userMove(mv) {
-      const m = game.move(mv);
-      if (!m) return;
-      Sound.forMove(m, game); persist(); render(!mv.dragged); computer();
+      if (view !== null || over) return;
+      if (!applyMove(mv)) return;
+      render(!mv.dragged && !st.autoFlip);
+      computer();
     }
-    $('#new').onclick = () => { location.hash = 'play'; };
-    $('#flip').onclick = () => board.flip();
+    function analyze() {
+      localStorage.setItem(AKEY, JSON.stringify({ startFen: game.startFen, moves: game.history.map((m) => m.san), orient: board.orientation, engine: true }));
+      location.hash = 'analysis';
+    }
+    $('#new').onclick = () => {
+      if (over || !game.history.length) { location.hash = 'play'; return; }
+      celebrate('♟', 'משחק חדש?', 'המשחק הנוכחי ייעזב (ולא ייספר).', [{ label: 'כן, משחק חדש', primary: true, fn: () => { localStorage.removeItem(GKEY); location.hash = 'play'; } }, { label: 'ביטול' }]);
+    };
+    $('#flip').onclick = () => { board.flip(); bars(); };
+    $('#pgn').onclick = () => copyText(pgnOf(game, {
+      White: friend ? 'לבן' : youColor === 'w' ? 'אני' : 'מחשב ' + st.level, Black: friend ? 'שחור' : youColor === 'b' ? 'אני' : 'מחשב ' + st.level, Result: result,
+    }), 'ה-PGN הועתק ✓');
+    $('#analyze').onclick = analyze;
     $('#undo').onclick = () => {
       if (busy || over || !game.history.length) return;
+      view = null;
       game.undo();
-      if (game.turn !== youColor && game.history.length) game.undo();
+      if (!friend && game.turn !== youColor && game.history.length) game.undo();
+      if (st.autoFlip) board.orientation = game.turn;
+      tickFrom = Date.now();
       persist(); render();
-      if (game.turn === cpuColor) computer();
+      computer();
     };
-    $('#hint').onclick = async () => {
-      if (busy || over || game.turn !== youColor) return;
+    if ($('#hint')) $('#hint').onclick = async () => {
+      if (busy || over || game.turn !== youColor || view !== null) return;
       busy = true; $('#note').innerHTML = '<span class="thinking">מחפש מהלך טוב</span>';
-      const res = await think(game.fen(), { depth: 5, timeMs: 1200 });
+      const res = await think(game.fen(), { depth: 6, timeMs: 1200 });
       busy = false; if (!alive) return;
       status(); if (res) board.setArrows([[res.from, res.to]]);
     };
+    if ($('#draw')) $('#draw').onclick = () => {
+      if (over) return;
+      celebrate('🤝', 'להסכים על תיקו?', 'שני השחקנים מסכימים לסיים בתיקו.', [{ label: 'כן, תיקו', primary: true, fn: () => finish('d', 'תיקו בהסכמה.') }, { label: 'להמשיך לשחק' }]);
+    };
     $('#resign').onclick = () => {
       if (over) return;
-      celebrate('🏳️', 'להיכנע?', 'המשחק ייספר כהפסד.', [{ label: 'כן, להיכנע', fn: () => { over = true; busy = false; progress.games.l++; save(); localStorage.removeItem(GKEY); $('#note').innerHTML = '<b>נכנעתם.</b> לחצו "משחק חדש" כדי לנסות שוב.'; captured(); } }, { label: 'להמשיך לשחק', primary: true }]);
+      const loser = friend ? game.turn : youColor;
+      celebrate('🏳️', friend ? `ה${sideName(loser)} נכנע?` : 'להיכנע?', friend ? 'המשחק יסתיים בניצחון של היריב.' : 'המשחק ייספר כהפסד.', [
+        { label: 'כן, להיכנע', fn: () => finish(loser === 'w' ? 'b' : 'w', `ה${sideName(loser)} נכנע.`) }, { label: 'להמשיך לשחק', primary: true }]);
     };
-    board.set(game, youColor);
+    board.set(game, st.autoFlip ? game.turn : youColor);
     render();
     computer();
+  }
+
+  // ================= לוח ניתוח =================
+  const AKEY = 'ca-analysis';
+  function analysis() {
+    const st = Object.assign({ startFen: Chess.START_FEN, moves: [], orient: 'w', engine: true }, JSON.parse(localStorage.getItem(AKEY) || '{}'));
+    let game = new Chess(st.startFen);
+    for (const s of st.moves) if (!game.move(s)) break;
+    let view = null, alive = true, evalId = 0, evalTimer = null;
+    cleanup = () => { alive = false; clearTimeout(evalTimer); if (aWorker) { aWorker.terminate(); aWorker = null; } document.removeEventListener('keydown', onKey); };
+    boardShell({ back: 'play', title: 'לוח ניתוח', above: '<div class="evalbar" id="evalbar"><span class="eval-fill"></span><b class="eval-num">0.0</b></div>', aboveH: 32 }, `
+      <div class="engine-box">
+        <label class="engine-toggle"><input type="checkbox" class="switch" id="eng" ${st.engine ? 'checked' : ''}><span><strong>מנוע ניתוח</strong><small>מעריך את העמדה ומראה את המהלך הטוב ביותר</small></span></label>
+        <div class="best" id="best"></div>
+      </div>
+      <div class="navrow">
+        <button class="btn" data-nav="first" aria-label="להתחלה">⏮</button><button class="btn" data-nav="prev" aria-label="אחורה">◀</button>
+        <button class="btn" data-nav="next" aria-label="קדימה">▶</button><button class="btn" data-nav="last" aria-label="לסוף">⏭</button>
+      </div>
+      <div class="moves tall" id="moves"></div>
+      <div class="controls">
+        <button class="btn" id="undo">↶ מחק מהלך</button><button class="btn" id="flip">⇅ סובב</button><button class="btn" id="reset">⟲ עמדת פתיחה</button>
+        <button class="btn" id="load">📥 טעינת FEN / PGN</button><button class="btn" id="cfen">📋 FEN</button><button class="btn" id="cpgn">📋 PGN</button>
+      </div>
+      <button class="btn primary block" id="vs">♟ לשחק מהעמדה הזו נגד המחשב</button>
+      <p class="muted small" style="margin:0">מזיזים את שני הצדדים. אם מזיזים כלי כשמוצגת עמדה קודמת – המהלכים שאחריה נמחקים. במחשב: החצים במקלדת עוברים בין המהלכים.</p>`);
+    const board = new Board($('#board'), { onMove });
+    const persist = () => { st.startFen = game.startFen; st.moves = game.history.map((m) => m.san); localStorage.setItem(AKEY, JSON.stringify(st)); };
+    function shown() {
+      if (view === null) return game;
+      const g = new Chess(game.startFen);
+      for (let i = 0; i < view; i++) g.move(game.history[i].san);
+      return g;
+    }
+    function setBar(s) {
+      const fill = $('#evalbar .eval-fill'), num = $('#evalbar .eval-num');
+      if (s === null) { fill.style.width = '50%'; num.textContent = '–'; return; }
+      const pct = isMate(s) ? (s > 0 ? 100 : 0) : 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * s)) - 1);
+      fill.style.width = pct + '%';
+      num.textContent = fmtEval(s);
+    }
+    function evaluateNow() {
+      clearTimeout(evalTimer);
+      const g = shown(), id = ++evalId, best = $('#best');
+      if (!st.engine) { best.innerHTML = '<small class="muted">המנוע כבוי.</small>'; setBar(null); board.setArrows([]); if (aWorker) { aWorker.terminate(); aWorker = null; } return; }
+      if (g.isGameOver()) {
+        best.innerHTML = `<b>${g.resultText()}</b>`;
+        setBar(g.isCheckmate() ? (g.turn === 'w' ? -window.Engine.MATE : window.Engine.MATE) : 0);
+        board.setArrows([]); return;
+      }
+      best.innerHTML = '<span class="thinking">מנתח</span>';
+      evalTimer = setTimeout(async () => {
+        const res = await analyse(g.fen(), { depth: 30, timeMs: 2000 });
+        if (!alive || id !== evalId || !res) return;
+        const m = g.moves().find((x) => x.from === res.from && x.to === res.to && (!x.promotion || x.promotion === res.promotion));
+        const white = g.turn === 'w' ? res.score : -res.score;
+        setBar(white);
+        board.setArrows([[res.from, res.to]]);
+        best.innerHTML = `<div>המהלך הטוב ביותר: <span class="san">${m ? m.san : '?'}</span></div><div><b>${verdict(white)}</b> <bdi dir="ltr" class="muted small">(${fmtEval(white)} · עומק ${res.depth || 1})</bdi></div>`;
+      }, 120);
+    }
+    function render(anim) {
+      board.set(shown(), null, { animate: anim });
+      const mv = $('#moves');
+      mv.innerHTML = moveListHtml(game, view === null ? game.history.length - 1 : view - 1);
+      if (view === null) mv.scrollTop = mv.scrollHeight;
+      evaluateNow();
+    }
+    function go(to) {
+      const n = game.history.length;
+      let v = view === null ? n : view;
+      if (to === 'first') v = 0; else if (to === 'prev') v = Math.max(0, v - 1); else if (to === 'next') v = Math.min(n, v + 1); else if (to === 'last') v = n; else v = to;
+      const nv = v >= n ? null : v;
+      if (nv === view) return;
+      view = nv; render(to === 'next');
+    }
+    function onKey(e) {
+      if (e.target.closest && e.target.closest('input, textarea') || $('.modal-back')) return;
+      const k = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'first', Home: 'first', ArrowDown: 'last', End: 'last' }[e.key];
+      if (k) { e.preventDefault(); go(k); }
+    }
+    document.addEventListener('keydown', onKey);
+    $$('[data-nav]').forEach((b) => { b.onclick = () => go(b.dataset.nav); });
+    $('#moves').addEventListener('click', (e) => { const m = e.target.closest('[data-i]'); if (m) go(+m.dataset.i + 1); });
+    function onMove(mv) {
+      if (view !== null) {
+        const keep = game.history.slice(0, view).map((m) => m.san);
+        game = new Chess(game.startFen); keep.forEach((s) => game.move(s));
+        view = null;
+      }
+      const m = game.move(mv);
+      if (!m) return;
+      Sound.forMove(m, game); persist(); render(!mv.dragged);
+    }
+    $('#eng').onchange = (e) => { st.engine = e.target.checked; persist(); evaluateNow(); };
+    $('#undo').onclick = () => { if (!game.history.length) return; view = null; game.undo(); persist(); render(); };
+    $('#flip').onclick = () => { board.flip(); st.orient = board.orientation; persist(); };
+    $('#reset').onclick = () => { game = new Chess(); view = null; persist(); render(); };
+    $('#cfen').onclick = () => copyText(shown().fen(), 'ה-FEN הועתק ✓');
+    $('#cpgn').onclick = () => copyText(pgnOf(game), 'ה-PGN הועתק ✓');
+    $('#load').onclick = async () => {
+      const t = await askText('טעינת עמדה (FEN) או משחק (PGN)', '');
+      if (t === null) return;
+      const r = parseGameText(t);
+      if (r.error) { toast(r.error, 'bad'); return; }
+      game = r.game; view = null; persist(); render();
+      toast(r.warn || 'נטען ✓', r.warn ? 'bad' : '');
+    };
+    $('#vs').onclick = () => {
+      const g = shown();
+      if (g.isGameOver()) { toast('המשחק בעמדה הזו כבר נגמר', 'bad'); return; }
+      startGame({ mode: 'cpu', color: g.turn, level: playPrefs.level, startFen: g.fen(), tc: null });
+    };
+    board.set(game, st.orient || 'w');
+    render();
   }
 
   // ================= פרופיל והגדרות =================
@@ -749,7 +1126,7 @@
     const r = rankInfo(), cnt = (o) => Object.keys(o).length;
     const g = progress.games, total = g.w + g.d + g.l;
     const toggle = (k, label, desc) => `<label class="setting-row"><span><strong>${label}</strong><small>${desc}</small></span><input type="checkbox" class="switch" data-k="${k}" ${settings[k] ? 'checked' : ''}></label>`;
-    const themes = [['green', 'ירוק'], ['wood', 'עץ'], ['blue', 'כחול'], ['gray', 'אפור']];
+    const themes = [['green', 'ירוק'], ['wood', 'עץ'], ['walnut', 'אגוז'], ['blue', 'כחול'], ['ocean', 'ים'], ['purple', 'סגול'], ['coral', 'אלמוג'], ['gray', 'אפור'], ['night', 'לילה']];
     shell({ tab: 'profile', title: 'פרופיל' }, `
       <section class="hero-card center">
         <div class="avatar-big">♞</div>
@@ -778,7 +1155,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 3.0 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 4.0 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));
@@ -798,7 +1175,8 @@
       ${sec('♜', 'פתיחות', '<p>הפתיחה היא תחילת המשחק. לכל פתיחה שני מצבים:</p><ul><li><b>לימוד</b> – עוברים מהלך-מהלך. החץ הירוק מראה מה יקרה, וההסבר אומר למה.</li><li><b>תרגול</b> – אתם משחקים את המהלכים שלכם, והמחשב משחק את הצד השני. 0 טעויות = 3 כוכבים.</li></ul><p>רמז בתרגול נספר כטעות.</p>')}
       ${sec('♚', 'סיומים', '<p>עמדות מסוף המשחק שכל שחקן צריך להכיר. יש שני סוגים:</p><ul><li><b>תקיפה</b> – לתת מט, להכתיר רגלי או לעצור רגלי של היריב.</li><li><b>הגנה</b> – המחשב תוקף, ואתם צריכים להחזיק מעמד מספר מהלכים בלי להפסיד.</li></ul><p>"טיפ" נותן הסבר על השיטה, "רמז" מראה מהלך טוב.</p>')}
       ${sec('🧩', 'חידות', '<p>בכל חידה יש מהלך מנצח. כשתמצאו אותו, היריב יגיב (אם צריך) ותמשיכו עד הסוף. אחרי הפתרון מופיע הסבר: <b>למה זה עובד</b>.</p><p>חידה שנפתרת בניסיון הראשון בלי רמזים מסומנת ב-✓. כל יום יש <b>חידת יום</b> עם בונוס.</p>')}
-      ${sec('♛', 'משחק נגד המחשב', '<p>בוחרים צבע ורמה (1 עד 5). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח. המשחק נשמר אוטומטית – אפשר לסגור ולחזור אליו.</p><p>בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
+      ${sec('♛', 'משחק – נגד המחשב או נגד חבר', '<p><b>נגד המחשב:</b> בוחרים צבע ורמה (1 עד 6, מ"מתחיל" ועד "אלוף"). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח.</p><p><b>נגד חבר:</b> שני שחקנים על אותו מכשיר. אפשר להפעיל סיבוב אוטומטי – הלוח מסתובב אחרי כל מהלך לשחקן שתורו. יש כפתור להצעת תיקו.</p><p><b>שעון:</b> אפשר לשחק בלי שעון או עם זמן – "5 דק׳" = 5 דקות לכל שחקן; "3+2" = 3 דקות ועוד 2 שניות על כל מהלך. מי שהזמן שלו נגמר – מפסיד.</p><p><b>ניווט:</b> הכפתורים ⏮ ◀ ▶ ⏭ (או החצים במקלדת) מראים עמדות קודמות. לחיצה על מהלך ברשימה קופצת אליו.</p><p>המשחק נשמר אוטומטית. בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
+      ${sec('🔍', 'לוח ניתוח', '<p>לוח חופשי שבו מזיזים את שני הצדדים. <b>מנוע הניתוח</b> מראה בפס שמעל הלוח מי עדיף (מספר חיובי = הלבן עדיף, שלילי = השחור; #3 = מט בשלושה מהלכים), ומצייר חץ למהלך הטוב ביותר.</p><p>אפשר לטעון עמדה (FEN) או משחק שלם (PGN) – למשל משחק שהעתקתם מאתר אחר – ולהעתיק אותם החוצה. בסוף כל משחק יש כפתור "לנתח את המשחק", ומכל עמדה בלוח אפשר להתחיל משחק נגד המחשב.</p>')}
       ${sec('🏆', 'נקודות, דרגות ורצף', '<p>מקבלים נקודות ניסיון (XP): שיעור 20, כוכב בפתיחה 10, סיום 30, חידה 10, חידת היום 25, ניצחון 15 כפול הרמה.</p><p>הדרגות: ' + RANKS.map((r) => r[1]).join(' ← ') + '.</p><p>🔥 הרצף סופר כמה ימים ברציפות צברתם נקודות.</p>')}
       ${sec('📱', 'התקנה בטלפון', '<p><b>אנדרואיד (Chrome):</b> תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה".</p><p><b>אייפון (Safari):</b> כפתור השיתוף ← "הוסף למסך הבית".</p><p>אחרי ההתקנה האפליקציה נפתחת במסך מלא ועובדת גם בלי אינטרנט.</p>')}
       ${sec('⚙️', 'הגדרות ופרטיות', '<p>בפרופיל אפשר לכבות צלילים, לשנות צבעי לוח ולעבור למצב כהה.</p><p>כל ההתקדמות נשמרת רק במכשיר שלכם – אין הרשמה ואין שליחת מידע.</p>')}

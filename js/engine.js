@@ -122,7 +122,7 @@
     // מניעת חזרה משולשת כשמובילים: נשמרת רשימת עמדות מהמשחק
     const avoid = new Set(opts.avoidPositions || []);
     let scored = rootMoves.map((m) => ({ m, score: orderScore(m) }));
-    let bestList = null;
+    let bestList = null, reached = 0;
     for (let d = 1; d <= maxDepth; d++) {
       scored.sort((a, b) => b.score - a.score);
       const results = [];
@@ -144,7 +144,7 @@
         }
         break;
       }
-      bestList = results.slice().sort((a, b) => b.score - a.score);
+      bestList = results.slice().sort((a, b) => b.score - a.score); reached = d;
       scored = results;
       if (Math.abs(bestList[0].score) > MATE - 1000) break; // נמצא מט
       if (Date.now() > deadline) break;
@@ -157,7 +157,7 @@
       choice = ok[Math.floor(Math.random() * ok.length)];
     }
     const m = choice.m;
-    return { from: m.from, to: m.to, promotion: m.promotion || null, score: choice.score, nodes };
+    return { from: m.from, to: m.to, promotion: m.promotion || null, score: choice.score, nodes, depth: reached };
   }
 
   global.Engine = { search, evaluate, MATE };

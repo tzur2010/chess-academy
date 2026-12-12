@@ -3,19 +3,20 @@
   'use strict';
   const Chess = global.Chess;
 
-  // כלים מצוירים – וקטוריים, נראים חד בכל גודל
-  const BASE = '<path d="M11 38.5h23v-3.2c0-1.5-1.2-2.8-2.8-2.8H13.8c-1.5 0-2.8 1.2-2.8 2.8z"/>';
+  // כלים מצוירים בסגנון סטאונטון קלאסי – וקטוריים, חדים בכל גודל
+  const BASE = '<path d="M10.2 39.6h24.6c.7 0 1.2-.5 1.2-1.2v-1.6c0-1.3-1-2.3-2.3-2.3H11.3c-1.3 0-2.3 1-2.3 2.3v1.6c0 .7.5 1.2 1.2 1.2z"/>';
+  const COLLAR = '<path d="M13 34.6h19l-1-3.2H14z"/>';
   const SHAPES = {
-    p: '<circle cx="22.5" cy="13.5" r="5.6"/><path d="M15 32.5c0-5.4 3-9 7.5-11.2 4.5 2.2 7.5 5.8 7.5 11.2z"/>' + BASE,
-    r: '<path d="M12.5 9.5h4v3.2h3.3V9.5h5.4v3.2h3.3V9.5h4v7.5h-20z"/><path d="M15 17h15l-.8 15.5H15.8z"/><path class="ln" d="M15.5 21.5h14"/>' + BASE,
-    b: '<circle cx="22.5" cy="8" r="2.6"/><path d="M17.2 32.5c-1.8-7 .2-12.8 5.3-18.5 5.1 5.7 7.1 11.5 5.3 18.5z"/><path class="ln" d="M22.5 18.5v6M19.6 21.5h5.8"/>' + BASE,
-    n: '<path d="M15 32.5c0-6 2.6-9.2 6.3-11.6l-3.6.9c-2.6.7-5 .5-6.4-1.2-1.3-1.6-.4-3.6 1.4-5.3 2.2-2.2 4.4-4.2 6.5-5.4l.9-3.4 2.3 2.8c6.6 1.1 10.1 6.8 9.6 14.5l-.4 8.7z"/><circle class="eye" cx="18.6" cy="13.6" r="1.25"/>' + BASE,
-    q: '<path d="M12 32.5 8.5 15.5l5.8 7.8 2-11.2 4 9.6 2.2-11.4 2.2 11.4 4-9.6 2 11.2 5.8-7.8L33 32.5z"/><circle cx="8.5" cy="14" r="2.1"/><circle cx="16.3" cy="10.6" r="2.1"/><circle cx="22.5" cy="8.4" r="2.1"/><circle cx="28.7" cy="10.6" r="2.1"/><circle cx="36.5" cy="14" r="2.1"/><path class="ln" d="M13 28h19"/>' + BASE,
-    k: '<path d="M21.3 5h2.4v3.4h3.2v2.4h-3.2v4.6h-2.4v-4.6h-3.2V8.4h3.2z"/><path d="M12.5 32.5c-2.6-6.5-.6-12.6 4.6-13.6 3-.6 4.6.8 5.4 3 .8-2.2 2.4-3.6 5.4-3 5.2 1 7.2 7.1 4.6 13.6z"/><path class="ln" d="M13.5 28h18"/>' + BASE,
+    p: '<path d="M22.5 8.6a4.7 4.7 0 0 0-3.5 7.8c-1.9 1-3.1 2.7-3.1 4.7 0 1.7.8 3.2 2.1 4.2-3 1.7-6.2 5.1-6.5 9.4h22c-.3-4.3-3.5-7.7-6.5-9.4 1.3-1 2.1-2.5 2.1-4.2 0-2-1.2-3.7-3.1-4.7a4.7 4.7 0 0 0-3.5-7.8z"/>' + BASE,
+    r: '<path d="M14.6 34.4 15.9 18h13.2l1.3 16.4z"/><path d="M12.4 16.4V8.2h4v3.2h3.6V8.2h5v3.2h3.6V8.2h4v8.2z"/><path d="M14 18.8h17l1.4-2.6H12.6z"/><path class="ln" d="M16.2 22.5h12.6M16.6 29h11.8"/>' + COLLAR + BASE,
+    b: '<path d="M16.2 31.6c-2.4-6.8-.3-12.6 6.3-18.9 6.6 6.3 8.7 12.1 6.3 18.9z"/><circle cx="22.5" cy="10" r="2.6"/><path class="ln" d="M24.9 17.2l-4.2 5.3M17.4 28.2h10.2"/>' + COLLAR + BASE,
+    n: '<path d="M13.4 34.6c0-5.9 1.8-9.4 6.8-13.2-1.9-.2-3.5.6-5.1 1.9-1.1 1-2.7 1.2-3.7.3l-1.5-1.3c-.9-.8-1.1-2.2-.4-3.2 2.5-3.5 5.8-6.8 8.7-9.1l.6-3.8 2.4 2.6 1.3-2.8 2 3.1c7 1.5 11.4 7.8 11.3 16l-.3 9.5z"/><circle class="eye" cx="18.6" cy="14.4" r="1.2"/><circle class="eye" cx="11.2" cy="20.4" r=".75"/><path class="ln" d="M29.6 13.2c1.9 2.8 2.8 6.3 2.7 10.4"/>' + BASE,
+    q: '<path d="M13.8 31.6 10.6 16.4l5.6 7.5.9-11.1 3.6 9.3 1.8-10.9 1.8 10.9 3.6-9.3.9 11.1 5.6-7.5-3.2 15.2z"/><circle cx="10.6" cy="15.2" r="2.2"/><circle cx="17.1" cy="11.5" r="2.2"/><circle cx="22.5" cy="10.2" r="2.2"/><circle cx="27.9" cy="11.5" r="2.2"/><circle cx="34.4" cy="15.2" r="2.2"/><path class="ln" d="M15 27.8h15"/>' + COLLAR + BASE,
+    k: '<path d="M21.2 13.6h2.6v6.6h-2.6z"/><path d="M14 31.6c-3.8-5.1-3.4-11.8 2.3-13.2 2.9-.7 5 .6 6.2 2.9 1.2-2.3 3.3-3.6 6.2-2.9 5.7 1.4 6.1 8.1 2.3 13.2z"/><path d="M21.2 4.4h2.6v3.2H27v2.6h-3.2v4.4h-2.6v-4.4H18V7.6h3.2z"/><path class="ln" d="M15.1 27.8h14.8"/>' + COLLAR + BASE,
   };
   function pieceSvg(p) {
     const white = p === p.toUpperCase();
-    return `<svg class="piece ${white ? 'pw' : 'pb'}" viewBox="3 2.5 39 39">${SHAPES[p.toLowerCase()]}</svg>`;
+    return `<svg class="piece ${white ? 'pw' : 'pb'}" viewBox="2.5 2.4 40 39.6">${SHAPES[p.toLowerCase()]}</svg>`;
   }
 
   class Board {
@@ -84,6 +85,7 @@
         if (s === this.selected) cls.push('sel');
         if (s === checkSq) cls.push('check');
         if (this.marks[s]) cls.push(this.marks[s]);
+        if (legal.has(s)) cls.push('tgt');
         let inner = '';
         const p = g.board[s];
         if (p) inner += `<div class="pc" data-sq="${s}">${pieceSvg(p)}</div>`;

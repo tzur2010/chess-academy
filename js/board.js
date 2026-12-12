@@ -31,6 +31,9 @@
       this.dots = [];
       this.arrows = [];
       this.badge = null;
+      // פרי-מוב: הצבע שמותר לו לתכנן מהלך כשהתור של היריב (null = כבוי)
+      this.premoveColor = null;
+      this.premove = null;
       this.interactive = true;
       this.el.classList.add('board');
       this.el.setAttribute('dir', 'ltr');
@@ -73,7 +76,7 @@
       const S = global.Settings ? global.Settings.get() : {};
       const legal = new Set(), caps = new Set();
       if (this.selected >= 0 && S.showLegal !== false) {
-        for (const m of g.moves()) if (m.from === this.selected) { legal.add(m.to); if (m.captured) caps.add(m.to); }
+        for (const m of this._mg().moves()) if (m.from === this.selected) { legal.add(m.to); if (m.captured) caps.add(m.to); }
       }
       for (const d of this.dots) legal.add(d);
       const checkSq = g.inCheck() ? g.kingSquare(g.turn) : -1;
@@ -83,6 +86,7 @@
         const r = s >> 3, c = s & 7;
         const cls = ['sq', (r + c) % 2 ? 'dark' : 'light'];
         if (this.lastMove && (this.lastMove[0] === s || this.lastMove[1] === s)) cls.push('last');
+        if (this.premove && (this.premove.from === s || this.premove.to === s)) cls.push('pre');
         if (s === this.selected) cls.push('sel');
         if (s === checkSq) cls.push('check');
         if (this.marks[s]) cls.push(this.marks[s]);
@@ -134,11 +138,28 @@
         }).join('');
     }
 
+    _preOn() { return !!(this.premoveColor && this.game && this.game.turn !== this.premoveColor); }
+    // עמדה ליצירת מהלכים: בפרי-מוב – אותה עמדה, אבל כאילו התור שלנו
+    _mg() {
+      const g = this.game;
+      if (!this._preOn()) return g;
+      const f = g.fen().split(' ');
+      f[1] = this.premoveColor; f[3] = '-';
+      if (!this._preG || this._preKey !== f.join(' ')) { this._preKey = f.join(' '); try { this._preG = new Chess(this._preKey); } catch (e) { this._preG = g; } }
+      return this._preG;
+    }
+    cancelPremove() {
+      if (!this.premove) return;
+      this.premove = null; this.render();
+      if (this.opts.onPremove) this.opts.onPremove(null);
+    }
+
     _canMoveFrom(s) {
       const g = this.game;
       if (!this.interactive || !g || !g.board[s]) return false;
-      if (Chess.colorOf(g.board[s]) !== g.turn) return false;
-      if (this.opts.canMove && !this.opts.canMove(g.turn)) return false;
+      const c = this._preOn() ? this.premoveColor : g.turn;
+      if (Chess.colorOf(g.board[s]) !== c) return false;
+      if (this.opts.canMove && !this.opts.canMove(c)) return false;
       return true;
     }
 
@@ -158,6 +179,8 @@
       } else if (this.selected >= 0) {
         this.selected = -1;
         this.render();
+      } else if (this.premove) {
+        this.cancelPremove();
       }
     }
 
@@ -190,13 +213,17 @@
     _tryMove(from, to, dragged) {
       const g = this.game;
       if (!this._canMoveFrom(from)) return false;
-      const cands = g.moves().filter((m) => m.from === from && m.to === to);
+      const pre = this._preOn();
+      const cands = this._mg().moves().filter((m) => m.from === from && m.to === to);
       if (!cands.length) return false;
       this.selected = -1;
-      const done = (promotion) => { if (this.opts.onMove) this.opts.onMove({ from, to, promotion, dragged: !!dragged }); };
+      const done = (promotion) => {
+        if (pre) { this.premove = { from, to, promotion }; this.render(); if (this.opts.onPremove) this.opts.onPremove(this.premove); return; }
+        if (this.opts.onMove) this.opts.onMove({ from, to, promotion, dragged: !!dragged });
+      };
       if (cands[0].promotion) {
         this.render();
-        Board.askPromotion(g.turn).then(done);
+        Board.askPromotion(pre ? this.premoveColor : g.turn).then(done);
       } else done(null);
       return true;
     }

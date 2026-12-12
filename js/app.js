@@ -288,7 +288,7 @@
   }
 
   // ================= למידה =================
-  let learnTab = 'basics', levelFilter = progress.level || 'all';
+  let learnTab = 'basics', levelFilter = progress.level || 'all', firstFilter = 'all';
   // סינון לפי רמה – הרמה שלי מסומנת בכוכב
   const levelChips = () => `<div class="chips">${['all', 'beginner', 'intermediate', 'advanced', 'expert'].map((f) => `<button class="filter${f === levelFilter ? ' on' : ''}" data-f="${f}">${f === 'all' ? 'הכול' : (f === progress.level ? '★ ' : '') + LEVELS[f]}</button>`).join('')}</div>`;
   function learn(sub) {
@@ -314,7 +314,10 @@
         }).join('');
     } else {
       const items = learnTab === 'openings' ? OPENINGS : ENDGAMES;
-      const shown = items.filter((x) => levelFilter === 'all' || x.level === levelFilter);
+      const isOp = learnTab === 'openings';
+      const shown = items.filter((x) => (levelFilter === 'all' || x.level === levelFilter) && (!isOp || firstFilter === 'all' || firstOf(x) === firstFilter));
+      const firsts = isOp ? ['all'].concat([...new Set(OPENINGS.map(firstOf))]) : [];
+      const firstBar = isOp ? `<div class="chips">${firsts.map((f) => `<button class="ffilter${f === firstFilter ? ' on' : ''}" data-ff="${f}">${f === 'all' ? 'כל המהלכים הראשונים' : '<bdi dir="ltr">1.' + f + '</bdi>'}</button>`).join('')}</div>` : '';
       const lead = learnTab === 'openings'
         ? 'כל פתיחה מוסברת מהלך אחר מהלך. במצב <b>לימוד</b> קוראים את ההסברים, ובמצב <b>תרגול</b> משחקים אותה בעצמכם ומקבלים עד 3 כוכבים.'
         : 'עמדות סיום חשובות שמשחקים נגד המחשב. בחלקן אתם תוקפים (צריך לנצח), ובחלקן מגינים (צריך להחזיק תיקו).';
@@ -322,7 +325,7 @@
         ? (x.side === 'w' ? '⚪ משחקים בלבן' : '⚫ משחקים בשחור') + ` · ${x.vars.length + 1} קווים`
         : { mate: '🎯 לתת מט', promote: '♛ להכתיר רגלי', capture: '✋ לעצור רגלי', hold: '🛡️ להחזיק תיקו' }[x.goal] + ` · ${x.alts.length + 1} עמדות`;
       const doneMap = learnTab === 'openings' ? progress.openings : progress.endgames;
-      body = `<p class="lead">${lead}</p>${filterBar}<div class="list">${shown.map((x) => `
+      body = `<p class="lead">${lead}</p>${filterBar}${firstBar}<div class="list">${shown.map((x) => `
         <button class="row" data-go="${learnTab === 'openings' ? 'opening' : 'endgame'}/${x.id}">
           <span class="row-icon">${learnTab === 'openings' ? '♜' : '♚'}</span>
           <span class="row-main"><strong>${esc(x.name)}</strong><small>${sub2(x)}</small></span>
@@ -332,6 +335,7 @@
     }
     shell({ tab: 'learn', title: 'למידה' }, seg + body);
     $$('.filter').forEach((b) => b.addEventListener('click', () => { levelFilter = b.dataset.f; learn(); }));
+    $$('.ffilter').forEach((b) => b.addEventListener('click', () => { firstFilter = b.dataset.ff; learn(); }));
   }
 
   // ---------- מסך עם לוח ----------
@@ -834,6 +838,27 @@
     localStorage.setItem(GKEY, JSON.stringify(Object.assign({ mode: 'cpu', color: 'w', level: playPrefs.level, autoFlip: false, tc, clock: tc ? { w: tc.base, b: tc.base } : null, moves: [] }, o, { tc })));
     if (location.hash === '#game') route(); else location.hash = 'game';
   }
+  // ---- התחלת משחק מפתיחה או ממהלך ראשון לבחירה ----
+  const opLine = (op, k) => (k < 0 ? op.moves : op.moves.slice(0, op.vars[k].from).concat(op.vars[k].moves)).map((m) => m.san);
+  const FIRST_MOVES = [['e4', 'רגלי המלך'], ['d4', 'רגלי המלכה'], ['c4', 'האנגלית'], ['Nf3', 'רטי'], ['g3', 'פיאנקטו'], ['b3', 'לארסן'], ['f4', 'בירד']];
+  const firstOf = (op) => op.moves[0].san;
+  function startOptions() {
+    const groups = {};
+    for (const op of OPENINGS) (groups[firstOf(op)] = groups[firstOf(op)] || []).push(op);
+    return '<option value="">רגיל – מהעמדה ההתחלתית</option>' +
+      `<optgroup label="רק המהלך הראשון של הלבן">${FIRST_MOVES.map(([m, n]) => `<option value="m:${m}">1.${m} (${n})</option>`).join('')}</optgroup>` +
+      Object.keys(groups).map((f) => `<optgroup label="פתיחות שמתחילות ב-1.${f}">${groups[f].map((op) => [-1].concat(op.vars.map((_, k) => k))
+        .map((k) => `<option value="o:${op.id}:${k}">${esc(op.name)}${k < 0 ? '' : ' – ' + esc(op.vars[k].name)}</option>`).join('')).join('')}</optgroup>`).join('');
+  }
+  function startMoves(v) {
+    if (!v) return [];
+    if (v.startsWith('m:')) return [v.slice(2)];
+    const [, id, k] = v.split(':'), op = OPENINGS.find((o) => o.id === id);
+    if (!op || (+k >= 0 && !op.vars[+k])) return [];
+    return opLine(op, +k);
+  }
+  const sanLine = (sans) => sans.map((s, i) => (i % 2 ? '' : i / 2 + 1 + '.') + s).join(' ');
+
   function play() {
     const saved = JSON.parse(localStorage.getItem(GKEY) || 'null');
     shell({ tab: 'play', title: 'משחק' }, `
@@ -851,6 +876,9 @@
         <p class="lead">שני שחקנים על אותו מכשיר – מעבירים את הטלפון או משחקים מול המחשב על השולחן. הלבן מתחיל.</p>
         <section class="settings"><label class="setting-row"><span><strong>סיבוב אוטומטי של הלוח</strong><small>אחרי כל מהלך הלוח מסתובב לשחקן שתורו</small></span><input type="checkbox" class="switch" id="autoflip" ${playPrefs.autoFlip ? 'checked' : ''}></label></section>
       </div>
+      <h2 class="section-title">איך מתחילים?</h2>
+      <select class="start-select" id="startPick" aria-label="פתיחה להתחלה">${startOptions()}</select>
+      <p class="muted small" style="margin:0" id="startDesc"></p>
       <h2 class="section-title">שעון</h2>
       <div class="chips wrap">${TIME_CONTROLS.map(([k, v]) => `<button class="filter${playPrefs.time === k ? ' on' : ''}" data-t="${k}"><bdi>${v}</bdi></button>`).join('')}</div>
       <p class="muted small" style="margin:0">"3+2" = שלוש דקות לכל שחקן, ועוד 2 שניות על כל מהלך.</p>
@@ -865,10 +893,18 @@
     $$('[data-l]').forEach((b) => b.addEventListener('click', () => { playPrefs.level = +b.dataset.l; persist(); $$('[data-l]').forEach((x) => x.classList.toggle('on', x === b)); }));
     $$('[data-t]').forEach((b) => b.addEventListener('click', () => { playPrefs.time = b.dataset.t; persist(); $$('[data-t]').forEach((x) => x.classList.toggle('on', x === b)); }));
     $('#autoflip').onchange = (e) => { playPrefs.autoFlip = e.target.checked; persist(); };
+    const descStart = () => {
+      const mv = startMoves(playPrefs.start);
+      $('#startDesc').innerHTML = mv.length ? `המשחק יתחיל אחרי: <bdi dir="ltr" class="san">${sanLine(mv)}</bdi>` : 'מהעמדה ההתחלתית – כל המהלכים שלכם.';
+    };
+    $('#startPick').value = playPrefs.start || '';
+    if ($('#startPick').value !== (playPrefs.start || '')) playPrefs.start = '';
+    descStart();
+    $('#startPick').onchange = (e) => { playPrefs.start = e.target.value; persist(); descStart(); };
     $('#start').onclick = () => {
       const friend = playPrefs.mode === 'friend';
       const color = friend ? 'w' : playPrefs.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : playPrefs.color;
-      startGame({ mode: playPrefs.mode, color, level: playPrefs.level, autoFlip: friend && playPrefs.autoFlip });
+      startGame({ mode: playPrefs.mode, color, level: playPrefs.level, autoFlip: friend && playPrefs.autoFlip, moves: startMoves(playPrefs.start) });
     };
   }
 
@@ -895,7 +931,12 @@
         <button class="tool" id="analyze"><span>🔍</span>ניתוח</button><button class="tool" id="pgn"><span>📋</span>PGN</button>
         <button class="tool primary" id="new"><span>＋</span>חדש</button>
       </div>`);
-    const board = new Board($('#board'), { onMove: userMove, canMove: (t) => human(t) && !busy && !over && view === null });
+    const board = new Board($('#board'), {
+      onMove: userMove,
+      canMove: (t) => human(t) && !over && view === null && (t === game.turn ? !busy : !friend),
+      onPremove: (p) => { if (p) toast('פרי-מוב נשמר – יבוצע מיד אחרי המחשב. לחיצה על משבצת ריקה מבטלת'); status(); },
+    });
+    if (!friend) board.premoveColor = youColor;
     const persist = () => { if (!over) { st.moves = game.history.map((m) => m.san); localStorage.setItem(GKEY, JSON.stringify(st)); } };
 
     // ---- שעון ----
@@ -984,7 +1025,7 @@
         return;
       }
       if (over) note.innerHTML = `<b>${overText}</b>`;
-      else if (busy) note.innerHTML = '<span class="thinking">המחשב חושב</span>';
+      else if (busy) note.innerHTML = '<span class="thinking">המחשב חושב</span>' + (board.premove ? ' · <b>פרי-מוב מוכן</b>' : '<br><small class="muted">אפשר כבר לתכנן את המהלך הבא (פרי-מוב)</small>');
       else if (friend) note.innerHTML = (game.inCheck() ? '<b class="warn">שח!</b> ' : '') + `התור של ה<b>${sideName(game.turn)}</b>.`;
       else note.innerHTML = game.inCheck() ? '<b class="warn">שח!</b> התור שלכם – הצילו את המלך.' : 'התור שלכם.';
       if (view !== null) note.innerHTML += '<br><small class="muted">מציגים עמדה קודמת. ⏭ חוזר לעמדה הנוכחית.</small>';
@@ -1044,6 +1085,20 @@
       busy = false;
       if (res) applyMove({ from: res.from, to: res.to, promotion: res.promotion });
       render(view === null);
+      // פרי-מוב: אם תכננתם מהלך מראש – הוא מבוצע עכשיו (אם הוא עדיין חוקי)
+      const pre = board.premove;
+      if (pre) {
+        board.premove = null;
+        const ok = !over && view === null && game.turn === youColor && game.moves().some((m) => m.from === pre.from && m.to === pre.to);
+        if (!ok) { if (!over) { toast('הפרי-מוב כבר לא חוקי – בוטל', 'bad'); board.render(); } return; }
+        setTimeout(() => {
+          if (!alive || over || game.turn !== youColor) return;
+          const mv = Object.assign({}, pre, { promotion: pre.promotion || (game.moves().find((m) => m.from === pre.from && m.to === pre.to).promotion ? 'q' : null) });
+          if (!applyMove(mv)) { board.render(); return; }
+          render(true);
+          computer();
+        }, 120);
+      }
     }
     function userMove(mv) {
       if (view !== null || over) return;
@@ -1066,7 +1121,7 @@
     $('#analyze').onclick = analyze;
     $('#undo').onclick = () => {
       if (busy || over || !game.history.length) return;
-      view = null;
+      view = null; board.premove = null;
       game.undo();
       if (!friend && game.turn !== youColor && game.history.length) game.undo();
       if (st.autoFlip) board.orientation = game.turn;
@@ -1442,7 +1497,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 5.0 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 5.1 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));
@@ -1462,7 +1517,7 @@
       ${sec('♜', 'פתיחות', '<p>הפתיחה היא תחילת המשחק. לכל פתיחה שני מצבים:</p><ul><li><b>לימוד</b> – עוברים מהלך-מהלך. החץ הירוק מראה מה יקרה, וההסבר אומר למה.</li><li><b>תרגול</b> – אתם משחקים את המהלכים שלכם, והמחשב משחק את הצד השני. 0 טעויות = 3 כוכבים.</li></ul><p>לכל פתיחה יש כמה <b>קווים</b>: הקו הראשי ווריאנטים חשובים (למשל גמביט אוונס באיטלקית או ברלין בספרדית). בוחרים קו ברשימה שליד "לימוד/תרגול". הקו מתפצל מהקו הראשי במקום שמסומן בהסבר.</p><p>רמז בתרגול נספר כטעות.</p>')}
       ${sec('♚', 'סיומים', '<p>עמדות מסוף המשחק שכל שחקן צריך להכיר. יש שני סוגים:</p><ul><li><b>תקיפה</b> – לתת מט, להכתיר רגלי או לעצור רגלי של היריב.</li><li><b>הגנה</b> – המחשב תוקף, ואתם צריכים להחזיק מעמד מספר מהלכים בלי להפסיד.</li></ul><p>"טיפ" נותן הסבר על השיטה, "רמז" מראה מהלך טוב, ו"עמדה אחרת" נותן עוד עמדה מאותו סוג – כדי ללמוד את השיטה ולא רק לזכור עמדה אחת.</p>')}
       ${sec('🧩', 'חידות', '<p>בכל חידה יש מהלך מנצח. כשתמצאו אותו, היריב יגיב (אם צריך) ותמשיכו עד הסוף. אחרי הפתרון מופיע הסבר: <b>למה זה עובד</b>.</p><p>חידה שנפתרת בניסיון הראשון בלי רמזים מסומנת ב-✓. כל יום יש <b>חידת יום</b> עם בונוס.</p>')}
-      ${sec('♛', 'משחק – נגד המחשב או נגד חבר', '<p><b>נגד המחשב:</b> בוחרים צבע ורמה (1 עד 6, מ"מתחיל" ועד "אלוף"). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח.</p><p><b>נגד חבר:</b> שני שחקנים על אותו מכשיר. אפשר להפעיל סיבוב אוטומטי – הלוח מסתובב אחרי כל מהלך לשחקן שתורו. יש כפתור להצעת תיקו.</p><p><b>שעון:</b> אפשר לשחק בלי שעון או עם זמן – "5 דק׳" = 5 דקות לכל שחקן; "3+2" = 3 דקות ועוד 2 שניות על כל מהלך. מי שהזמן שלו נגמר – מפסיד.</p><p><b>ניווט:</b> הכפתורים ⏮ ◀ ▶ ⏭ (או החצים במקלדת) מראים עמדות קודמות. לחיצה על מהלך ברשימה קופצת אליו.</p><p>המשחק נשמר אוטומטית. בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
+      ${sec('♛', 'משחק – נגד המחשב או נגד חבר', '<p><b>נגד המחשב:</b> בוחרים צבע ורמה (1 עד 6, מ"מתחיל" ועד "אלוף"). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח.</p><p><b>איך מתחילים:</b> אפשר להתחיל מהעמדה הרגילה, ממהלך ראשון לבחירה (1.e4, 1.d4, 1.c4…) או מכל פתיחה וכל וריאנט שבאפליקציה – המשחק מתחיל אחרי מהלכי הפתיחה.</p><p><b>פרי-מוב:</b> בזמן שהמחשב חושב אפשר כבר להזיז את הכלי שלכם – המהלך מסומן באדום ומבוצע מיד אחרי מהלך המחשב (אם הוא עדיין חוקי). לחיצה על משבצת ריקה מבטלת.</p><p><b>נגד חבר:</b> שני שחקנים על אותו מכשיר. אפשר להפעיל סיבוב אוטומטי – הלוח מסתובב אחרי כל מהלך לשחקן שתורו. יש כפתור להצעת תיקו.</p><p><b>שעון:</b> אפשר לשחק בלי שעון או עם זמן – "5 דק׳" = 5 דקות לכל שחקן; "3+2" = 3 דקות ועוד 2 שניות על כל מהלך. מי שהזמן שלו נגמר – מפסיד.</p><p><b>ניווט:</b> הכפתורים ⏮ ◀ ▶ ⏭ (או החצים במקלדת) מראים עמדות קודמות. לחיצה על מהלך ברשימה קופצת אליו.</p><p>המשחק נשמר אוטומטית. בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
       ${sec('🔍', 'לוח ניתוח', '<p>לוח חופשי שבו מזיזים את שני הצדדים. <b>מנוע הניתוח</b> מראה בפס שמעל הלוח מי עדיף (מספר חיובי = הלבן עדיף, שלילי = השחור; #3 = מט בשלושה מהלכים), ומצייר חץ למהלך הטוב ביותר.</p><p>אפשר לטעון עמדה (FEN) או משחק שלם (PGN) – למשל משחק שהעתקתם מאתר אחר – ולהעתיק אותם החוצה. ומכל עמדה בלוח אפשר להתחיל משחק נגד המחשב.</p><p><b>📊 ניתוח משחק:</b> בסוף כל משחק (או בכפתור "ניתוח") המחשב בודק כל מהלך ונותן לו ציון: 📖 תורת פתיחות, ★ הטוב ביותר, ✓ טוב, ?! אי-דיוק, ? טעות, ?? טעות חמורה. רואים <b>אחוז דיוק</b> לכל צד, <b>גרף</b> של מי עדיף לאורך המשחק (לחיצה על הגרף קופצת לרגע הזה), ובכל טעות: <span style="color:#2f9e57">חץ ירוק</span> = מה היה עדיף, <span style="color:#d93b30">חץ אדום</span> = התשובה של היריב. "הטעות הבאה" קופץ ישר לרגעים החשובים.</p>')}
       ${sec('🏆', 'נקודות, דרגות ורצף', '<p>מקבלים נקודות ניסיון (XP): שיעור 20, כוכב בפתיחה 10, סיום 30, חידה 10, חידת היום 25, ניצחון 15 כפול הרמה.</p><p>הדרגות: ' + RANKS.map((r) => r[1]).join(' ← ') + '.</p><p>🔥 הרצף סופר כמה ימים ברציפות צברתם נקודות.</p>')}
       ${sec('📱', 'התקנה בטלפון', '<p><b>אנדרואיד (Chrome):</b> תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה".</p><p><b>אייפון (Safari):</b> כפתור השיתוף ← "הוסף למסך הבית".</p><p>אחרי ההתקנה האפליקציה נפתחת במסך מלא ועובדת גם בלי אינטרנט.</p>')}

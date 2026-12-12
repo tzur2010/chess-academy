@@ -442,3 +442,7 @@ h1, h2 { margin: 0; }
 .welcome.picking .dots { display: none; }
 .welcome.picking .welcome-card { gap: 6px; }
 .welcome.picking .lvpick { padding: 9px 12px; }
+.sq.pre::before { background: rgba(214, 64, 64, .45); }
+.ffilter { padding: 6px 12px; border-radius: 999px; background: var(--surface-2); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.ffilter.on { background: var(--primary); color: var(--primary-ink); }
+.start-select { width: 100%; border-radius: 12px; border: 1px solid var(--line, rgba(0,0,0,.12)); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; padding: 10px 12px; box-shadow: var(--shadow); }

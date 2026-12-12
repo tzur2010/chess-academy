@@ -30,6 +30,7 @@
       this.marks = {};
       this.dots = [];
       this.arrows = [];
+      this.badge = null;
       this.interactive = true;
       this.el.classList.add('board');
       this.el.setAttribute('dir', 'ltr');
@@ -89,6 +90,7 @@
         let inner = '';
         const p = g.board[s];
         if (p) inner += `<div class="pc" data-sq="${s}">${pieceSvg(p)}</div>`;
+        if (this.badge && this.badge.sq === s) inner += `<span class="sq-badge ${this.badge.cls}">${this.badge.text}</span>`;
         if (legal.has(s)) inner += `<span class="${caps.has(s) || (p && this.dots.includes(s)) ? 'ring' : 'dot'}"></span>`;
         if (S.coords !== false) {
           if (this.orientation === 'w' ? c === 0 : c === 7) inner += `<span class="coord rank">${8 - r}</span>`;
@@ -115,7 +117,7 @@
     }
 
     setArrows(list) {
-      this.arrows = (list || []).map(([a, b]) => [typeof a === 'string' ? Chess.nameToSq(a) : a, typeof b === 'string' ? Chess.nameToSq(b) : b]);
+      this.arrows = (list || []).map(([a, b, c]) => [typeof a === 'string' ? Chess.nameToSq(a) : a, typeof b === 'string' ? Chess.nameToSq(b) : b, c]);
       this._drawArrows();
     }
 
@@ -123,11 +125,12 @@
       const svg = this.el.querySelector('.arrows');
       if (!svg) return;
       const pt = (s) => { const [c, r] = this._xy(s); return [c + 0.5, r + 0.5]; };
-      svg.innerHTML = '<defs><marker id="ah" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="var(--arrow)"/></marker></defs>' +
-        this.arrows.map(([a, b]) => {
+      const COL = { good: '#2f9e57', bad: '#e0473a' };
+      svg.innerHTML = '<defs>' + [['ah', 'var(--arrow)'], ['ah-good', COL.good], ['ah-bad', COL.bad]].map(([id, c]) => `<marker id="${id}" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="${c}"/></marker>`).join('') + '</defs>' +
+        this.arrows.map(([a, b, c]) => {
           const [x1, y1] = pt(a), [x2, y2] = pt(b);
           const len = Math.hypot(x2 - x1, y2 - y1), k = (len - 0.35) / len;
-          return `<line x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * k}" y2="${y1 + (y2 - y1) * k}" stroke="var(--arrow)" stroke-width="0.17" stroke-linecap="round" marker-end="url(#ah)"/>`;
+          return `<line x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * k}" y2="${y1 + (y2 - y1) * k}" stroke="${COL[c] || 'var(--arrow)'}" stroke-width="0.17" stroke-linecap="round" marker-end="url(#ah${c ? '-' + c : ''})" opacity="${c ? .85 : 1}"/>`;
         }).join('');
     }
 

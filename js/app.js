@@ -489,7 +489,7 @@
     }
     async function reply() {
       busy = true; status('<span class="thinking">המחשב חושב</span>');
-      const res = await think(game.fen(), { depth: 5, timeMs: 700, avoidPositions: game.positions });
+      const res = await think(game.fen(), { depth: 64, timeMs: 700, avoidPositions: game.positions });
       if (!alive) return;
       const m = res ? game.move({ from: res.from, to: res.to, promotion: res.promotion }) : null;
       busy = false;
@@ -508,7 +508,7 @@
     $('#hint').onclick = async () => {
       if (over || busy || game.turn !== me) return;
       busy = true; status('<span class="thinking">מחפש מהלך טוב</span>');
-      const res = await think(game.fen(), { depth: 6, timeMs: 1200, avoidPositions: game.positions });
+      const res = await think(game.fen(), { depth: 64, timeMs: 1200, avoidPositions: game.positions });
       busy = false; status();
       if (alive && res) board.setArrows([[res.from, res.to]]);
     };
@@ -561,7 +561,7 @@
       const san = pz.solution[step];
       let m;
       if (san === '*' || !game.clone().move(san)) {
-        const res = await think(game.fen(), { depth: 4, timeMs: 600 });
+        const res = await think(game.fen(), { depth: 64, timeMs: 600 });
         m = game.move({ from: res.from, to: res.to, promotion: res.promotion });
       } else m = game.move(san);
       if (!alive) return;
@@ -610,10 +610,10 @@
   const LEVEL_OPTS = {
     1: { depth: 1, timeMs: 300, noise: 350 },
     2: { depth: 2, timeMs: 500, noise: 150 },
-    3: { depth: 3, timeMs: 800, noise: 50 },
-    4: { depth: 4, timeMs: 1200, noise: 0 },
-    5: { depth: 7, timeMs: 2500, noise: 0 },
-    6: { depth: 20, timeMs: 5000, noise: 0 },
+    3: { depth: 3, timeMs: 800, noise: 60 },
+    4: { depth: 5, timeMs: 900, noise: 0 },
+    5: { depth: 9, timeMs: 2000, noise: 0 },
+    6: { depth: 64, timeMs: 5000, noise: 0 },
   };
   const LEVEL_INFO = {
     1: ['מתחיל', 'עושה הרבה טעויות. מושלם לשיעורים הראשונים.'],
@@ -987,7 +987,7 @@
     if ($('#hint')) $('#hint').onclick = async () => {
       if (busy || over || game.turn !== youColor || view !== null) return;
       busy = true; $('#note').innerHTML = '<span class="thinking">מחפש מהלך טוב</span>';
-      const res = await think(game.fen(), { depth: 6, timeMs: 1200 });
+      const res = await think(game.fen(), { depth: 64, timeMs: 1200 });
       busy = false; if (!alive) return;
       status(); if (res) board.setArrows([[res.from, res.to]]);
     };
@@ -1056,7 +1056,7 @@
       }
       best.innerHTML = '<span class="thinking">מנתח</span>';
       evalTimer = setTimeout(async () => {
-        const res = await analyse(g.fen(), { depth: 30, timeMs: 2000 });
+        const res = await analyse(g.fen(), { depth: 64, timeMs: 2500 });
         if (!alive || id !== evalId || !res) return;
         const m = g.moves().find((x) => x.from === res.from && x.to === res.to && (!x.promotion || x.promotion === res.promotion));
         const white = g.turn === 'w' ? res.score : -res.score;
@@ -1155,7 +1155,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 4.0 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 4.1 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));

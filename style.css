@@ -154,23 +154,57 @@ h1, h2 { margin: 0; }
 /* ===== מסך עם לוח ===== */
 /* הלוח תמיד ריבועי ומקבל את המקום הגדול ביותר שאפשר בלי לגלול:
    בטלפון – כל הרוחב; במחשב/טאבלט לרוחב – כל הגובה, והחלונית לצדו */
-#app.detail .view { max-width: 1480px; padding-bottom: 12px; }
-.stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.board-col { width: min(100%, max(300px, calc(100dvh - var(--chrome, 200px)))); display: flex; flex-direction: column; gap: 8px; flex: none; }
+/* ===== מסך עם לוח: הכול נכנס במסך אחד, בלי גלילה =====
+   המסך כולו בגובה החלון. הלוח מקבל את המקום הגדול ביותר שמשאיר מקום לחלונית (--pmin) ולפסים (--bars).
+   לרוחב (מחשב, טאבלט או טלפון שוכב) – הלוח בצד והחלונית לידו. אם יש בחלונית הרבה טקסט – רק היא נגללת. */
+#app.fit { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+#app.fit .appbar { flex: none; position: relative; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); min-height: calc(56px + env(safe-area-inset-top)); }
+#app.fit .view { flex: 1; min-height: 0; width: 100%; max-width: 1480px; padding: 4px 8px calc(8px + env(safe-area-inset-bottom)); gap: 0; }
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  --bs: min(100%, max(200px, calc(100dvh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px - var(--bars, 0px) - var(--pmin, 190px)))); }
+.board-col { width: var(--bs); display: flex; flex-direction: column; gap: 8px; flex: none; }
 .board-wrap { position: relative; display: flex; gap: 8px; }
 .board-wrap > #board { flex: 1; min-width: 0; }
-.panel { width: 100%; display: flex; flex-direction: column; gap: 12px; background: var(--surface); box-shadow: var(--shadow); border-radius: var(--radius); padding: 16px; }
-@media (max-width: 899px) {
-  #app.detail .view { padding-inline: 8px; }
-  .panel { max-width: 640px; }
+.panel { width: 100%; max-width: 640px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface); box-shadow: var(--shadow); border-radius: 16px; padding: 10px; }
+.panel > * { flex: none; }
+@media (min-width: 900px), (min-aspect-ratio: 5/4) and (min-width: 560px) {
+  .stage { flex-direction: row; justify-content: center; align-items: stretch; gap: 16px; --pw: clamp(250px, 34vw, 420px);
+    --bs: min(calc(100vw - 32px - var(--pw)), calc(100dvh - 56px - env(safe-area-inset-top) - 20px - var(--bars, 0px))); }
+  .board-col { align-self: flex-start; }
+  .panel { width: var(--pw); max-width: none; flex: none; padding: 14px; gap: 10px; }
 }
-@media (min-width: 900px) {
-  .stage { flex-direction: row; justify-content: center; align-items: flex-start; gap: 20px; }
-  .board-col { width: min(calc(100vw - 440px), max(360px, calc(100dvh - var(--chrome, 200px)))); }
-  .panel { width: 380px; flex: none; position: sticky; top: 76px; max-height: calc(100dvh - 92px); overflow-y: auto; }
-  .panel .moves.tall { max-height: none; min-height: 80px; flex: 1 1 auto; }
+/* חלונית קומפקטית בטלפון */
+.panel .note { min-height: 0; padding: 8px 10px; line-height: 1.5; }
+.panel .btn { padding: 9px 10px; font-size: 14px; white-space: nowrap; }
+.panel .controls { flex-wrap: nowrap; gap: 6px; }
+.panel .controls .btn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.panel .goal { padding: 8px 10px; }
+.panel .about { padding: 8px 10px; }
+.panel .about p { margin-top: 6px; line-height: 1.55; }
+.panel .lesson-text p { font-size: 16px; line-height: 1.6; }
+.panel .segmented button { padding: 7px 6px; font-size: 14px; }
+/* שורת מהלכים: בטלפון – פס אחד שנגלל לצדדים, עם חצי ניווט */
+.movebar { display: flex; align-items: center; gap: 4px; direction: ltr; }
+.movebar > button { flex: none; width: 34px; height: 32px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+.panel .moves { flex: 1; min-width: 0; white-space: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; line-height: 30px; padding: 0 4px; scrollbar-width: none; }
+.panel .moves::-webkit-scrollbar { display: none; }
+@media (min-width: 900px), (min-aspect-ratio: 5/4) and (min-width: 560px) {
+  .movebar { flex-wrap: wrap; }
+  .movebar > button { flex: 1; width: auto; height: 34px; }
+  .panel .moves { order: 5; flex: 1 1 100%; white-space: normal; overflow-y: auto; max-height: 30vh; min-height: 34px; line-height: 1.9; }
+  .panel .moves.tall { flex: 1 1 100%; max-height: none; min-height: 60px; }
+  .movebar:has(.moves.tall) { flex: 1 1 auto; min-height: 0; align-content: flex-start; }
 }
-@media (min-width: 1400px) { .panel { width: 420px; } }
+/* סרגל כלים עם אייקונים */
+.toolbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); gap: 4px; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px 5px; border-radius: 10px; background: var(--surface-2); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.tool > span { font-size: 17px; line-height: 1.2; }
+.tool.primary { background: var(--primary); color: var(--primary-ink); }
+.tool:active { transform: scale(.96); }
+/* פסי שחקנים נמוכים יותר */
+#app.fit .player-bar { min-height: 40px; height: 40px; padding: 4px 8px; }
+#app.fit .clock { font-size: 17px; padding: 5px 8px; min-width: 62px; }
 .about { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
 .about summary { font-weight: 700; cursor: pointer; }
 .about p { margin: 8px 0 0; line-height: 1.6; }
@@ -355,3 +389,10 @@ h1, h2 { margin: 0; }
 .textarea { width: 100%; min-height: 140px; margin: 4px 0 0; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); padding: 10px; font: 13px/1.5 ui-monospace, Consolas, monospace; direction: ltr; text-align: left; resize: vertical; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 [hidden] { display: none !important; }
+.panel .moves { position: relative; }
+.panel .engine-box { padding: 8px 10px; }
+.panel .engine-toggle { align-items: center; }
+.panel .engine-toggle > span { flex: none; }
+.panel .best { flex: 1; min-height: 0; line-height: 1.5; font-size: 14px; }
+.hint-text { display: none; }
+@media (min-width: 900px), (min-aspect-ratio: 5/4) and (min-width: 560px) { .hint-text { display: block; } }

@@ -287,11 +287,28 @@
 
   // ---------- מסך עם לוח ----------
   // הלוח מקבל את כל הגובה הפנוי: --chrome = כמה גובה תופס כל השאר (כותרת, פסים מעל ומתחת)
+  // --bars = גובה הפסים שמעל/מתחת ללוח; --pmin = הגובה המינימלי שהחלונית צריכה בטלפון
+  const MOVEBAR = `<div class="movebar">
+        <button data-nav="first" aria-label="להתחלה">⏮</button><button data-nav="prev" aria-label="אחורה">◀</button>
+        <div class="moves tall" id="moves"></div>
+        <button data-nav="next" aria-label="קדימה">▶</button><button data-nav="last" aria-label="לסוף">⏭</button>
+      </div>`;
+  const wideLayout = () => matchMedia('(min-width: 900px), (min-aspect-ratio: 5/4) and (min-width: 560px)').matches;
   function boardShell(opts, panel) {
-    const chrome = 92 + (opts.above ? (opts.aboveH || 52) : 0) + (opts.below ? (opts.belowH || 52) : 0);
-    shell(opts, `<div class="stage">
-      <div class="board-col" style="--chrome:${chrome}px">${opts.above || ''}<div class="board-wrap">${opts.side || ''}<div id="board"></div></div>${opts.below || ''}</div>
+    const bars = (opts.above ? (opts.aboveH || 40) + 8 : 0) + (opts.below ? (opts.belowH || 40) + 8 : 0);
+    shell(opts, `<div class="stage" style="--bars:${bars}px;--pmin:${opts.pmin || 190}px">
+      <div class="board-col">${opts.above || ''}<div class="board-wrap">${opts.side || ''}<div id="board"></div></div>${opts.below || ''}</div>
       <section class="panel">${panel}</section></div>`);
+    app.classList.add('fit');
+    if (!wideLayout()) $$('details.about').forEach((d) => { d.open = false; });
+    // רשימת המהלכים תמיד מראה את המהלך הנוכחי
+    const mv = $('#moves');
+    if (mv) new MutationObserver(() => {
+      const c = $('.cur', mv);
+      if (!c) { mv.scrollLeft = 0; return; }
+      mv.scrollLeft = c.offsetLeft + c.offsetWidth - mv.clientWidth + 24;
+      mv.scrollTop = c.offsetTop - mv.clientHeight / 2;
+    }).observe(mv, { childList: true });
   }
 
   // ================= שיעור יסודות =================
@@ -299,7 +316,7 @@
     const L = LESSONS.find((x) => x.id === id);
     if (!L) return learn('basics');
     let i = 0, solved = false, game;
-    boardShell({ back: 'learn/basics', title: L.name, above: '<div class="steps" id="steps"></div>' }, `
+    boardShell({ back: 'learn/basics', title: L.name, above: '<div class="steps" id="steps"></div>', aboveH: 6, pmin: 186 }, `
       <div class="lesson-text" id="ltext"></div>
       <div class="controls"><button class="btn" id="prev">הקודם</button><button class="btn primary grow" id="next">הבא</button></div>`);
     const board = new Board($('#board'), { onMove, canMove: () => !!L.steps[i].task && !solved });
@@ -355,7 +372,7 @@
     if (!op) return learn('openings');
     let mode = 'learn', idx = 0, mistakes = 0, busy = false, alive = true, game = new Chess();
     cleanup = () => { alive = false; };
-    boardShell({ back: 'learn/openings', title: op.name }, `
+    boardShell({ back: 'learn/openings', title: op.name, pmin: 230 }, `
       <div class="segmented small"><button class="on" data-m="learn">📖 לימוד</button><button data-m="practice">🎯 תרגול</button></div>
       <details class="about" open><summary>על הפתיחה</summary><p>${esc(op.intro)}</p><p class="muted small">${levelChip(op.level)} ${op.side === 'w' ? 'אתם בלבן' : 'אתם בשחור'} · ${op.moves.length} מהלכים</p></details>
       <div class="note" id="note"></div>
@@ -440,7 +457,7 @@
     const me = eg.fen.split(' ')[1], opp = me === 'w' ? 'b' : 'w';
     cleanup = () => { alive = false; };
     const goalText = { mate: 'לתת מט', promote: 'להכתיר רגלי למלכה בבטחה', capture: 'לאכול את הרגלי השחור לפני שיוכתר', hold: `להחזיק מעמד ${eg.holdMoves} מהלכים בלי להפסיד` }[eg.goal];
-    boardShell({ back: 'learn/endgames', title: eg.name }, `
+    boardShell({ back: 'learn/endgames', title: eg.name, pmin: 226 }, `
       <details class="about" open><summary>על העמדה</summary><p>${esc(eg.intro)}</p></details>
       <div class="goal"><span>🎯</span><div><b>המטרה: ${goalText}</b><small>אתם ב${me === 'w' ? 'לבן' : 'שחור'} · המחשב ${eg.goal === 'hold' ? 'תוקף' : 'מגן'}</small></div></div>
       <div class="note" id="note"></div>
@@ -542,7 +559,7 @@
     const me = pz.fen.split(' ')[1];
     cleanup = () => { alive = false; };
     const next = PUZZLES[PUZZLES.indexOf(pz) + 1];
-    boardShell({ back: isDaily ? 'home' : 'puzzles', title: isDaily ? 'חידת היום' : pz.name }, `
+    boardShell({ back: isDaily ? 'home' : 'puzzles', title: isDaily ? 'חידת היום' : pz.name, pmin: 172 }, `
       <div class="goal"><span>${me === 'w' ? '⚪' : '⚫'}</span><div><b>${me === 'w' ? 'הלבן' : 'השחור'} משחק ומנצח</b><small>${esc(pz.theme)} · ${LEVELS[pz.level]}</small></div></div>
       <div class="note" id="note"></div>
       <div class="controls"><button class="btn" id="restart">↺ מחדש</button><button class="btn" id="hint">💡 רמז</button><button class="btn" id="show">👁 פתרון</button>
@@ -792,19 +809,15 @@
     const clock = st.clock;
     let tickFrom = Date.now();
     const bar = (pos) => `<div class="player-bar" id="bar-${pos}"><span class="avatar"></span><span class="pname"></span><span class="captured"></span>${clock ? '<span class="clock"></span>' : ''}</div>`;
-    boardShell({ back: 'play', title: friend ? 'משחק נגד חבר' : 'משחק נגד המחשב', above: bar('top'), below: bar('bottom') }, `
+    boardShell({ back: 'play', title: friend ? 'משחק נגד חבר' : 'משחק נגד המחשב', above: bar('top'), below: bar('bottom'), pmin: 160 }, `
       <div class="note" id="note"></div>
-      <div class="navrow">
-        <button class="btn" data-nav="first" title="להתחלה" aria-label="להתחלה">⏮</button><button class="btn" data-nav="prev" title="מהלך אחורה" aria-label="אחורה">◀</button>
-        <button class="btn" data-nav="next" title="מהלך קדימה" aria-label="קדימה">▶</button><button class="btn" data-nav="last" title="לעמדה הנוכחית" aria-label="לסוף">⏭</button>
-      </div>
-      <div class="moves tall" id="moves"></div>
-      <div class="controls">
-        <button class="btn" id="undo">↶ בטל מהלך</button>${friend ? '<button class="btn" id="draw">🤝 תיקו</button>' : '<button class="btn" id="hint">💡 רמז</button>'}
-        <button class="btn" id="flip">⇅ סובב</button><button class="btn" id="resign">🏳️ כניעה</button>
-        <button class="btn" id="pgn">📋 PGN</button><button class="btn" id="analyze">🔍 ניתוח</button>
-      </div>
-      <button class="btn primary block" id="new">משחק חדש</button>`);
+      ${MOVEBAR}
+      <div class="toolbar">
+        <button class="tool" id="undo"><span>↶</span>ביטול</button>${friend ? '<button class="tool" id="draw"><span>🤝</span>תיקו</button>' : '<button class="tool" id="hint"><span>💡</span>רמז</button>'}
+        <button class="tool" id="flip"><span>⇅</span>סיבוב</button><button class="tool" id="resign"><span>🏳️</span>כניעה</button>
+        <button class="tool" id="analyze"><span>🔍</span>ניתוח</button><button class="tool" id="pgn"><span>📋</span>PGN</button>
+        <button class="tool primary" id="new"><span>＋</span>חדש</button>
+      </div>`);
     const board = new Board($('#board'), { onMove: userMove, canMove: (t) => human(t) && !busy && !over && view === null });
     const persist = () => { if (!over) { st.moves = game.history.map((m) => m.san); localStorage.setItem(GKEY, JSON.stringify(st)); } };
 
@@ -1014,22 +1027,17 @@
     for (const s of st.moves) if (!game.move(s)) break;
     let view = null, alive = true, evalId = 0, evalTimer = null;
     cleanup = () => { alive = false; clearTimeout(evalTimer); if (aWorker) { aWorker.terminate(); aWorker = null; } document.removeEventListener('keydown', onKey); };
-    boardShell({ back: 'play', title: 'לוח ניתוח', above: '<div class="evalbar" id="evalbar"><span class="eval-fill"></span><b class="eval-num">0.0</b></div>', aboveH: 32 }, `
+    boardShell({ back: 'play', title: 'לוח ניתוח', above: '<div class="evalbar" id="evalbar"><span class="eval-fill"></span><b class="eval-num">0.0</b></div>', aboveH: 24, pmin: 180 }, `
       <div class="engine-box">
-        <label class="engine-toggle"><input type="checkbox" class="switch" id="eng" ${st.engine ? 'checked' : ''}><span><strong>מנוע ניתוח</strong><small>מעריך את העמדה ומראה את המהלך הטוב ביותר</small></span></label>
-        <div class="best" id="best"></div>
+        <label class="engine-toggle"><input type="checkbox" class="switch" id="eng" ${st.engine ? 'checked' : ''}><span><strong>מנוע ניתוח</strong></span><div class="best" id="best"></div></label>
       </div>
-      <div class="navrow">
-        <button class="btn" data-nav="first" aria-label="להתחלה">⏮</button><button class="btn" data-nav="prev" aria-label="אחורה">◀</button>
-        <button class="btn" data-nav="next" aria-label="קדימה">▶</button><button class="btn" data-nav="last" aria-label="לסוף">⏭</button>
+      ${MOVEBAR}
+      <div class="toolbar">
+        <button class="tool" id="undo"><span>↶</span>מחיקה</button><button class="tool" id="flip"><span>⇅</span>סיבוב</button><button class="tool" id="reset"><span>⟲</span>התחלה</button>
+        <button class="tool" id="load"><span>📥</span>טעינה</button><button class="tool" id="cfen"><span>📋</span>FEN</button><button class="tool" id="cpgn"><span>📋</span>PGN</button>
+        <button class="tool primary" id="vs"><span>♟</span>לשחק</button>
       </div>
-      <div class="moves tall" id="moves"></div>
-      <div class="controls">
-        <button class="btn" id="undo">↶ מחק מהלך</button><button class="btn" id="flip">⇅ סובב</button><button class="btn" id="reset">⟲ עמדת פתיחה</button>
-        <button class="btn" id="load">📥 טעינת FEN / PGN</button><button class="btn" id="cfen">📋 FEN</button><button class="btn" id="cpgn">📋 PGN</button>
-      </div>
-      <button class="btn primary block" id="vs">♟ לשחק מהעמדה הזו נגד המחשב</button>
-      <p class="muted small" style="margin:0">מזיזים את שני הצדדים. אם מזיזים כלי כשמוצגת עמדה קודמת – המהלכים שאחריה נמחקים. במחשב: החצים במקלדת עוברים בין המהלכים.</p>`);
+      <p class="muted small hint-text" style="margin:0">מזיזים את שני הצדדים. "טעינה" – מדביקים עמדה (FEN) או משחק (PGN). "לשחק" – ממשיכים מהעמדה נגד המחשב.</p>`);
     const board = new Board($('#board'), { onMove });
     const persist = () => { st.startFen = game.startFen; st.moves = game.history.map((m) => m.san); localStorage.setItem(AKEY, JSON.stringify(st)); };
     function shown() {
@@ -1155,7 +1163,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 4.1 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 4.2 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));

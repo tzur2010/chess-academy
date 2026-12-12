@@ -7,6 +7,8 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const app = $('#app');
+  // גרסת הקבצים (מ-index.html) – מועברת גם למנוע שרץ ברקע
+  const VQ = (/\?v=[^&]+/.exec((document.querySelector('script[src*="app.js"]') || {}).src || '') || [''])[0];
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // ================= הגדרות =================
@@ -67,7 +69,7 @@
   let worker = null, reqId = 0;
   const pending = {};
   try {
-    worker = new Worker('js/engine-worker.js');
+    worker = new Worker('js/engine-worker.js' + VQ);
     worker.onmessage = (e) => { const cb = pending[e.data.id]; delete pending[e.data.id]; if (cb) cb(e.data.result); };
     worker.onerror = () => { worker = null; };
   } catch (e) { worker = null; }
@@ -727,7 +729,7 @@
     if (aWorker) { aWorker.terminate(); aWorker = null; }
     return new Promise((resolve) => {
       let w = null;
-      try { w = new Worker('js/engine-worker.js'); } catch (e) { w = null; }
+      try { w = new Worker('js/engine-worker.js' + VQ); } catch (e) { w = null; }
       if (!w) { setTimeout(() => resolve(window.Engine.search(fen, opts)), 30); return; }
       aWorker = w;
       w.onmessage = (e) => { resolve(e.data.result); w.terminate(); if (aWorker === w) aWorker = null; };

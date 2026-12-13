@@ -153,7 +153,7 @@
     if (!progress.onboarded && name !== 'welcome') { location.replace('#welcome'); return; }
     // משתמש ותיק שעוד לא בחר רמה – בוחר עכשיו (פעם אחת)
     if (progress.onboarded && !progress.level && ['home', 'learn', 'puzzles'].includes(name || 'home')) { levelView(); return; }
-    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, analysis, profile, guide, welcome, level: levelView };
+    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, analysis, profile, guide, welcome, level: levelView, opguide: opGuide };
     (views[name] || home)(id);
     window.scrollTo(0, 0);
   }
@@ -319,7 +319,7 @@
       const firsts = isOp ? ['all'].concat([...new Set(OPENINGS.map(firstOf))]) : [];
       const firstBar = isOp ? `<div class="chips">${firsts.map((f) => `<button class="ffilter${f === firstFilter ? ' on' : ''}" data-ff="${f}">${f === 'all' ? 'כל המהלכים הראשונים' : '<bdi dir="ltr">1.' + f + '</bdi>'}</button>`).join('')}</div>` : '';
       const lead = learnTab === 'openings'
-        ? 'כל פתיחה מוסברת מהלך אחר מהלך. במצב <b>לימוד</b> קוראים את ההסברים, ובמצב <b>תרגול</b> משחקים אותה בעצמכם ומקבלים עד 3 כוכבים.'
+        ? 'כל פתיחה מוסברת מהלך אחר מהלך. במצב <b>לימוד</b> קוראים את ההסברים, ובמצב <b>תרגול</b> משחקים אותה בעצמכם ומקבלים עד 3 כוכבים. לכל פתיחה יש גם <b>📘 מדריך מלא</b>: למה היא טובה, הרעיונות, ומה עושים כשהיריב יוצא מהספר.<button class="row og-princ" data-go="opguide/principles"><span class="row-icon">📏</span><span class="row-main"><strong>10 עקרונות הפתיחה</strong><small>עובדים בכל פתיחה – גם כשלא מכירים את המהלכים</small></span></button>'
         : 'עמדות סיום חשובות שמשחקים נגד המחשב. בחלקן אתם תוקפים (צריך לנצח), ובחלקן מגינים (צריך להחזיק תיקו).';
       const sub2 = (x) => learnTab === 'openings'
         ? (x.side === 'w' ? '⚪ משחקים בלבן' : '⚫ משחקים בשחור') + ` · ${x.vars.length + 1} קווים`
@@ -420,6 +420,39 @@
   }
 
   // ================= פתיחה =================
+  // ================= מדריך פתיחה: למה, רעיונות, תוכנית, ומה עושים כשהיריב יוצא מהספר =================
+  function opGuide(id) {
+    const P = window.OPENING_PRINCIPLES || [];
+    const principlesHtml = `<ol class="principles">${P.map(([i, t, d]) => `<li><span class="pr-icon">${i}</span><div><b>${t}</b><p>${d}</p></div></li>`).join('')}</ol>`;
+    if (id === 'principles') {
+      shell({ back: 'learn/openings', title: 'עקרונות הפתיחה' }, `<div class="opguide">
+        <p class="lead">10 כללים שעובדים בכל פתיחה – גם כשהיריב משחק משהו שלא הכרתם. מי שזוכר אותם לא יפסיד בפתיחה.</p>
+        ${principlesHtml}
+        <div class="og-box"><b>🧩 ואיך בוחרים מהלך כשלא יודעים?</b><p>שאלו את עצמכם 3 שאלות, לפי הסדר: <b>1.</b> מה היריב מאיים? <b>2.</b> איזה כלי שלי עוד לא יצא? <b>3.</b> איזה מהלך מפתח אותו ושולט במרכז? – כמעט תמיד זה המהלך הנכון.</p></div>
+        <button class="btn primary block" data-go="learn/openings">לרשימת הפתיחות</button></div>`);
+      return;
+    }
+    const op = OPENINGS.find((o) => o.id === id);
+    const g = window.OPENING_GUIDES && window.OPENING_GUIDES[id];
+    if (!op || !g) return learn('openings');
+    const first = op.moves.slice(0, 6).map((m, i) => (i % 2 ? '' : (i / 2 + 1) + '.') + m.san).join(' ');
+    const ul = (a) => `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    shell({ back: 'opening/' + op.id, title: op.name }, `<div class="opguide">
+      <p class="og-moves"><bdi dir="ltr">${first}…</bdi> · ${levelChip(op.level)} ${op.side === 'w' ? '⚪ משחקים בלבן' : '⚫ משחקים בשחור'}</p>
+      <section class="og-sec"><h2>💡 למה הפתיחה הזו טובה?</h2><p>${esc(g.why)}</p></section>
+      <section class="og-sec"><h2>🧠 הרעיונות המרכזיים</h2>${ul(g.ideas)}</section>
+      <section class="og-sec"><h2>🗺️ מה עושים אחרי הפתיחה – התוכנית</h2>${ul(g.plan)}</section>
+      <section class="og-sec"><h2>🧭 היריב שיחק משהו אחר? ככה מגיבים</h2>
+        <div class="og-off">${g.offbook.map(([a, b]) => `<div class="og-if"><span class="og-q">אם ${esc(a)}</span><span class="og-a">← ${esc(b)}</span></div>`).join('')}</div>
+        <p class="muted small">ובכל מקרה אחר: חזרו לעקרונות – מרכז, פיתוח, הצרחה, ובדקו מה היריב מאיים.</p></section>
+      <section class="og-sec"><h2>⚠️ טעויות נפוצות</h2>${ul(g.mistakes)}</section>
+      <div class="og-box"><b>📌 לזכור במשפט אחד:</b><p>${esc(g.remember)}</p></div>
+      <details class="og-sec"><summary><b>📏 10 עקרונות הפתיחה – עובדים בכל פתיחה</b></summary>${principlesHtml}</details>
+      <div class="og-actions"><button class="btn primary" data-go="opening/${op.id}">📖 ללמוד את המהלכים</button><button class="btn" id="ogPlay">♟ לשחק אותה נגד המחשב</button></div>
+    </div>`);
+    $('#ogPlay').onclick = () => { playPrefs.start = 'o:' + op.id + ':-1'; playPrefs.color = op.side; playPrefs.mode = 'cpu'; localStorage.setItem('ca-play', JSON.stringify(playPrefs)); location.hash = 'play'; };
+  }
+
   function opening(id) {
     const op = OPENINGS.find((o) => o.id === id);
     if (!op) return learn('openings');
@@ -436,8 +469,8 @@
     cleanup = () => { alive = false; };
     boardShell({ back: 'learn/openings', title: op.name, pmin: 248 }, `
       <div class="op-top"><div class="segmented small"><button class="on" data-m="learn">📖 לימוד</button><button data-m="practice">🎯 תרגול</button></div>
-        ${op.vars.length ? `<select id="line" class="line-select" aria-label="בחירת קו">${lineOpts()}</select>` : ''}</div>
-      <details class="about" open><summary>על הפתיחה</summary><p>${esc(op.intro)}</p><p class="muted small">${levelChip(op.level)} ${op.side === 'w' ? 'אתם בלבן' : 'אתם בשחור'} · ${op.vars.length + 1} קווים – בחרו קו ברשימה שלמעלה</p></details>
+        ${op.vars.length ? `<select id="line" class="line-select" aria-label="בחירת קו">${lineOpts()}</select>` : ''}<button class="btn og-btn" data-go="opguide/${op.id}" title="המדריך המלא לפתיחה">📘 מדריך</button></div>
+      <details class="about" open><summary>על הפתיחה</summary><p>${esc(op.intro)} <a class="og-link" href="#opguide/${op.id}">📘 מדריך מלא ←</a></p><p class="muted small">${levelChip(op.level)} ${op.side === 'w' ? 'אתם בלבן' : 'אתם בשחור'} · ${op.vars.length + 1} קווים – בחרו קו ברשימה שלמעלה</p></details>
       <div class="note" id="note"></div>
       <div class="moves" id="moves"></div>
       <div class="controls" id="controls"></div>`);
@@ -1497,7 +1530,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 5.1 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 5.2 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));

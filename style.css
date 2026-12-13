@@ -446,3 +446,31 @@ h1, h2 { margin: 0; }
 .ffilter { padding: 6px 12px; border-radius: 999px; background: var(--surface-2); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .ffilter.on { background: var(--primary); color: var(--primary-ink); }
 .start-select { width: 100%; border-radius: 12px; border: 1px solid var(--line, rgba(0,0,0,.12)); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; padding: 10px 12px; box-shadow: var(--shadow); }
+
+/* ===== מדריך פתיחה ===== */
+.og-link { font-weight: 700; color: var(--primary); white-space: nowrap; text-decoration: none; }
+.og-princ { margin-top: 10px; width: 100%; }
+.opguide { display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; }
+.og-moves { margin: 0; font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.og-moves bdi { font-family: ui-monospace, monospace; background: var(--surface-2); padding: 3px 8px; border-radius: 8px; }
+.og-sec { background: var(--surface); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); }
+.og-sec h2 { font-size: 1.02rem; margin: 0 0 6px; }
+.og-sec p { margin: 0; line-height: 1.6; }
+.og-sec ul { margin: 0; padding-inline-start: 20px; line-height: 1.6; }
+.og-sec li { margin: 3px 0; }
+.og-sec summary { cursor: pointer; }
+.og-off { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
+.og-if { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border-inline-start: 4px solid var(--gold); }
+.og-q { font-weight: 700; }
+.og-a { line-height: 1.5; }
+.og-box { background: var(--primary-soft); border: 1px solid var(--primary); border-radius: 14px; padding: 12px 14px; }
+.og-box p { margin: 4px 0 0; line-height: 1.6; }
+.og-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.og-actions .btn { flex: 1 1 160px; }
+.principles { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; counter-reset: pr; }
+.principles li { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); }
+.principles .pr-icon { font-size: 1.4rem; line-height: 1; }
+.principles p { margin: 3px 0 0; line-height: 1.55; font-size: .93rem; }
+.btn.block { width: 100%; }
+.og-btn { padding: 6px 10px; font-size: .85rem; white-space: nowrap; flex: 0 0 auto; }
+.op-top .segmented button { white-space: nowrap; } .op-top .line-select { min-width: 0; flex: 1 1 0; }

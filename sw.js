@@ -1,7 +1,7 @@
 // עבודה גם בלי אינטרנט: שמירת קבצי האפליקציה במטמון
-const CACHE = 'chess-academy-v10';
+const CACHE = 'chess-academy-v11';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.json', 'icon.svg',
-  'js/chess.js', 'js/engine.js', 'js/engine-worker.js', 'js/data.js', 'js/lessons.js', 'js/sound.js', 'js/board.js', 'js/app.js'];
+  'js/chess.js', 'js/engine.js', 'js/engine-worker.js', 'js/data.js', 'js/guides.js', 'js/lessons.js', 'js/sound.js', 'js/board.js', 'js/app.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

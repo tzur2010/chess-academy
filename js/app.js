@@ -90,7 +90,8 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.className = ''; }, 2300);
   }
-  function celebrate(icon, title, html, buttons) {
+  // onDismiss – נקרא כשסוגרים את החלון בלחיצה מחוצה לו (בלי לבחור כפתור)
+  function celebrate(icon, title, html, buttons, onDismiss) {
     const wrap = document.createElement('div');
     wrap.className = 'modal-back';
     wrap.innerHTML = `<div class="modal pop"><div class="modal-icon">${icon}</div><h2>${title}</h2><div class="modal-text">${html}</div>
@@ -99,6 +100,7 @@
       const b = e.target.closest('button[data-i]');
       if (!b && e.target !== wrap) return;
       wrap.remove();
+      if (!b && onDismiss) onDismiss();
       if (b && buttons[+b.dataset.i].go) location.hash = buttons[+b.dataset.i].go;
       if (b && buttons[+b.dataset.i].fn) buttons[+b.dataset.i].fn();
     });
@@ -153,7 +155,7 @@
     if (!progress.onboarded && name !== 'welcome') { location.replace('#welcome'); return; }
     // משתמש ותיק שעוד לא בחר רמה – בוחר עכשיו (פעם אחת)
     if (progress.onboarded && !progress.level && ['home', 'learn', 'puzzles'].includes(name || 'home')) { levelView(); return; }
-    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, analysis, profile, guide, welcome, level: levelView, opguide: opGuide };
+    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, analysis, profile, guide, welcome, level: levelView, opguide: opGuide, surprise, rush };
     (views[name] || home)(id);
     window.scrollTo(0, 0);
   }
@@ -444,13 +446,156 @@
       <section class="og-sec"><h2>🗺️ מה עושים אחרי הפתיחה – התוכנית</h2>${ul(g.plan)}</section>
       <section class="og-sec"><h2>🧭 היריב שיחק משהו אחר? ככה מגיבים</h2>
         <div class="og-off">${g.offbook.map(([a, b]) => `<div class="og-if"><span class="og-q">אם ${esc(a)}</span><span class="og-a">← ${esc(b)}</span></div>`).join('')}</div>
-        <p class="muted small">ובכל מקרה אחר: חזרו לעקרונות – מרכז, פיתוח, הצרחה, ובדקו מה היריב מאיים.</p></section>
+        <p class="muted small">ובכל מקרה אחר: חזרו לעקרונות – מרכז, פיתוח, הצרחה, ובדקו מה היריב מאיים.</p><button class="btn block" data-go="surprise/${op.id}">🎲 לתרגל את זה: היריב יסטה מהספר ואתם תגיבו</button></section>
       <section class="og-sec"><h2>⚠️ טעויות נפוצות</h2>${ul(g.mistakes)}</section>
       <div class="og-box"><b>📌 לזכור במשפט אחד:</b><p>${esc(g.remember)}</p></div>
       <details class="og-sec"><summary><b>📏 10 עקרונות הפתיחה – עובדים בכל פתיחה</b></summary>${principlesHtml}</details>
-      <div class="og-actions"><button class="btn primary" data-go="opening/${op.id}">📖 ללמוד את המהלכים</button><button class="btn" id="ogPlay">♟ לשחק אותה נגד המחשב</button></div>
+      <div class="og-actions"><button class="btn primary" data-go="surprise/${op.id}">🎲 תרגול: יריב שיוצא מהספר</button><button class="btn" data-go="opening/${op.id}">📖 ללמוד את המהלכים</button><button class="btn" id="ogPlay">♟ לשחק אותה נגד המחשב</button></div>
     </div>`);
     $('#ogPlay').onclick = () => { playPrefs.start = 'o:' + op.id + ':-1'; playPrefs.color = op.side; playPrefs.mode = 'cpu'; localStorage.setItem('ca-play', JSON.stringify(playPrefs)); location.hash = 'play'; };
+  }
+
+  // ================= יריב מפתיע: היריב סוטה מהספר, ואתם משחקים לפי העקרונות =================
+  const SP_ROUNDS = 4;
+  const SP_GRADE = {
+    best: { sym: '★', pts: 3, text: 'מצוין! זה בדיוק מה שהמחשב היה משחק.' },
+    good: { sym: '✓', pts: 2, text: 'מהלך טוב.' },
+    inacc: { sym: '?!', pts: 1, text: 'מהלך סביר, אבל היה טוב יותר:' },
+    mistake: { sym: '✗', pts: 0, text: 'טעות – היריב מקבל יתרון. עדיף היה:' },
+  };
+  // מה המהלך עשה לפי עקרונות הפתיחה (הסבר קצר)
+  function principleOf(m, g, ply) {
+    const t = Chess.typeOf(m.piece), fromRank = m.from >> 3;
+    const back = Chess.colorOf(m.piece) === 'w' ? 7 : 0;
+    if (m.san.startsWith('O-O')) return '🏰 הצרחה – המלך בטוח והצריח נכנס למשחק.';
+    if (g.isCheckmate()) return '🏆 מט!';
+    if (m.captured) return '⚔️ אכילה – תמיד בודקים קודם אכילות ואיומים.';
+    if ((t === 'n' || t === 'b') && fromRank === back) return '🐎 פיתוח כלי חדש – בדיוק לפי העקרונות.';
+    if (t === 'p' && 'de'.includes(m.san[0])) return '🎯 שליטה במרכז.';
+    if (t === 'q' && ply < 16) return '👑 זהירות עם יציאה מוקדמת של המלכה.';
+    if (t === 'k') return '⚠️ מזיזים את המלך בלי הצרחה – בדרך כלל לא רצוי.';
+    return '';
+  }
+  function surprise(id) {
+    const op = OPENINGS.find((o) => o.id === id);
+    if (!op) return learn('openings');
+    const me = op.side, cpu = me === 'w' ? 'b' : 'w';
+    const bare = (s) => s.replace(/[+#]/g, '');
+    let alive = true, busy = true, game = new Chess(), results = [], pre = null, total = 0;
+    cleanup = () => { alive = false; };
+    boardShell({ back: 'opguide/' + op.id, title: '🎲 יריב מפתיע · ' + op.name, pmin: 250 }, `
+      <div class="sp-score" id="spScore"></div>
+      <div class="note sp-note" id="note"></div>
+      <div class="controls"><button class="btn" data-go="opguide/${op.id}">📘 מדריך</button><button class="btn primary grow" id="again">🎲 הפתעה חדשה</button></div>`);
+    const board = new Board($('#board'), { onMove: userMove, canMove: (t) => t === me && !busy && results.length < SP_ROUNDS });
+    const note = (h) => { $('#note').innerHTML = h; };
+    const scoreBar = () => {
+      $('#spScore').innerHTML = Array.from({ length: SP_ROUNDS }, (_, i) => {
+        const r = results[i];
+        return `<span class="sp-dot${r ? ' g-' + r : ''}">${r ? SP_GRADE[r].sym : i + 1}</span>`;
+      }).join('') + `<span class="sp-pts">${total} נק׳</span>`;
+    };
+    const prep = () => { pre = { fen: game.fen(), p: think(game.fen(), { depth: 64, timeMs: 500 }) }; };
+    // המהלך המפתיע: קודם מהלך "טבעי" מפתיחה אחרת בספר, אחרת מהלך של המחשב שאינו בספר
+    async function deviation(bookSan) {
+      const legal = game.moves().filter((m) => bare(m.san) !== bare(bookSan));
+      const idx = bookIndex();
+      const natural = legal.filter((m) => { const c = game.clone(); c.move(m.san); return idx.has(c.positionKey()); });
+      if (natural.length && Math.random() < 0.6) return natural[Math.floor(Math.random() * natural.length)].san;
+      for (let t = 0; t < 3; t++) {
+        const r = await think(game.fen(), { depth: 3, timeMs: 400, noise: 90 });
+        const m = r && legal.find((x) => x.from === r.from && x.to === r.to);
+        if (m) return m.san;
+      }
+      const dev = legal.filter((m) => 'NB'.includes(m.san[0]));
+      return (dev.length ? dev : legal)[Math.floor(Math.random() * (dev.length || legal.length))].san;
+    }
+    async function start() {
+      busy = true; results = []; total = 0; board.setArrows([]);
+      const lines = [-1].concat(op.vars.map((_, k) => k));
+      const k = lines[Math.floor(Math.random() * lines.length)];
+      const line = opLine(op, k);
+      const cand = [];
+      for (let i = me === 'w' ? 1 : 2; i < Math.min(line.length, 12); i++) if ((i % 2 ? 'b' : 'w') === cpu) cand.push(i);
+      const at = cand[Math.floor(Math.random() * cand.length)];
+      game = new Chess();
+      for (let i = 0; i < at; i++) game.move(line[i]);
+      board.set(game, me);
+      scoreBar();
+      note(`<b>${esc(op.name)}${k >= 0 ? ' · ' + esc(op.vars[k].name) : ''}</b> – עד כאן לפי הספר. <span class="thinking">היריב חושב</span>`);
+      const san = await deviation(line[at]);
+      await new Promise((r) => setTimeout(r, 500));
+      if (!alive) return;
+      const r = game.move(san);
+      Sound.forMove(r, game);
+      board.set(game, null, { animate: true });
+      board.setArrows([[r.from, r.to, 'bad']]);
+      note(`😮 <b>הפתעה!</b> במקום <span class="san">${line[at]}</span> של הספר, היריב שיחק <b class="san">${r.san}</b>.<br>עכשיו ${SP_ROUNDS} מהלכים שלכם לפי העקרונות: איום? פיתוח? מרכז? הצרחה?`);
+      busy = false; prep();
+    }
+    async function userMove(mv) {
+      const fenB = game.fen(), before = game.clone();
+      const p = pre && pre.fen === fenB ? pre.p : think(fenB, { depth: 64, timeMs: 500 });
+      const m = game.move(mv);
+      if (!m) return;
+      busy = true;
+      Sound.forMove(m, game);
+      board.set(game, null, { animate: !mv.dragged }); board.setArrows([]);
+      note('<span class="thinking">בודקים את המהלך</span>');
+      const over = game.isGameOver();
+      const [b, a] = await Promise.all([p, over ? null : think(game.fen(), { depth: 64, timeMs: 500 })]);
+      if (!alive) return;
+      const bS = b ? b.score : 0, aS = a ? -a.score : game.isCheckmate() ? window.Engine.MATE : 0;
+      const loss = Math.max(0, winPct(bS) - winPct(aS));
+      const isBest = b && b.from === m.from && b.to === m.to;
+      const gr = isBest || loss < 4 ? 'best' : loss < 10 ? 'good' : loss < 20 ? 'inacc' : 'mistake';
+      results.push(gr); total += SP_GRADE[gr].pts; scoreBar();
+      const bestMv = b && before.moves().find((x) => x.from === b.from && x.to === b.to);
+      const why = principleOf(m, game, game.history.length);
+      let html = `<b class="san">${m.san}</b> – <span class="g-${gr} sp-g">${SP_GRADE[gr].sym}</span> ${SP_GRADE[gr].text}${(gr === 'inacc' || gr === 'mistake') && bestMv ? ` <b class="san">${bestMv.san}</b>` : ''}${why ? `<br><small>${why}</small>` : ''}`;
+      if ((gr === 'inacc' || gr === 'mistake') && bestMv) board.setArrows([[bestMv.from, bestMv.to, 'good']]);
+      if (results.length >= SP_ROUNDS || over) { note(html); return finishSp(); }
+      note(html + '<br><span class="thinking">היריב עונה</span>');
+      await new Promise((r) => setTimeout(r, 900));
+      if (!alive) return;
+      const r = a && game.move({ from: a.from, to: a.to, promotion: a.promotion });
+      if (r) { Sound.forMove(r, game); board.set(game, null, { animate: true }); }
+      if (game.isGameOver()) { note(html); return finishSp(); }
+      note(html + `<br>היריב ענה <b class="san">${r ? r.san : ''}</b>. המהלך שלכם (${results.length + 1}/${SP_ROUNDS}).`);
+      busy = false; prep();
+    }
+    function finishSp() {
+      busy = true;
+      const max = SP_ROUNDS * 3, s = total >= max - 2 ? 3 : total >= max / 2 ? 2 : 1;
+      progress.surprise = progress.surprise || {};
+      const first = !progress.surprise[op.id];
+      progress.surprise[op.id] = Math.max(progress.surprise[op.id] || 0, s);
+      save(); addXp(total * 2 + (first ? 10 : 0));
+      if (s === 3) Sound.good();
+      setTimeout(() => {
+        if (!alive) return;
+        celebrate(s === 3 ? '🏆' : s === 2 ? '👍' : '📘', s === 3 ? 'הגבתם כמו אלופים!' : s === 2 ? 'יפה מאוד!' : 'צריך עוד תרגול',
+          `${total}/${max} נקודות · ${stars(s)}<br>${s === 3 ? 'גם כשהיריב יצא מהספר – ידעתם מה לעשות.' : 'קראו במדריך את החלק "היריב שיחק משהו אחר?" ונסו שוב.'}`,
+          [{ label: '🎲 עוד הפתעה', primary: true, fn: start }, { label: '📘 למדריך', go: 'opguide/' + op.id }]);
+      }, 1100);
+    }
+    $('#again').onclick = () => { if (!busy || results.length >= SP_ROUNDS) start(); };
+    start();
+  }
+
+  // ================= רצף חידות: כמה חידות ברצף בלי טעות =================
+  let rushQ = null;
+  function rush() {
+    const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+    rushQ = { list: [].concat(...['beginner', 'intermediate', 'advanced', 'expert'].map((lv) => shuffle(PUZZLES.filter((p) => p.level === lv)))), i: 0, score: 0 };
+    puzzle(rushQ.list[0].id, 'rush');
+  }
+  function endRush(lastPz) {
+    const sc = rushQ.score, best = progress.rushBest || 0, rec = sc > best;
+    if (rec) { progress.rushBest = sc; save(); }
+    addXp(sc * 3);
+    celebrate('🔥', rec && sc ? 'שיא חדש!' : `רצף של ${sc}`, `פתרתם <b>${sc}</b> חידות ברצף${rushQ.i >= rushQ.list.length ? ' – את כולן!' : ''}.<br>השיא שלכם: <b>${Math.max(sc, best)}</b>${lastPz ? `<br><small class="muted">החידה האחרונה: ${esc(lastPz.name)} – החץ הירוק מראה את הפתרון.</small>` : ''}`,
+      [{ label: '🔥 עוד רצף', primary: true, fn: () => { if (location.hash === '#rush') rush(); else location.hash = 'rush'; } }, { label: 'לחידות', go: 'puzzles' }]);
   }
 
   function opening(id) {
@@ -511,7 +656,7 @@
           celebrate('⭐', 'כל הכבוד!', `שיחקתם את ${esc(op.name)} – ${esc(lineName(lineIdx))} ${mistakes ? `עם ${mistakes} טעויות` : 'בלי אף טעות'}.<br>${stars(s)}`,
             [{ label: 'שוב', fn: startPractice }].concat(nextK !== undefined
               ? [{ label: `לקו הבא: ${esc(lineName(nextK))}`, primary: true, fn: () => { setLine(nextK); switchMode('learn'); } }]
-              : [{ label: 'לרשימת הפתיחות', primary: true, go: 'learn/openings' }]));
+              : [{ label: 'לרשימת הפתיחות', primary: true, go: 'learn/openings' }]).concat([{ label: '🎲 יריב מפתיע', go: 'surprise/' + op.id }]));
         } else if (game.turn === op.side) {
           note.innerHTML = (idx > 0 ? `<b class="san">${line[idx - 1].san}</b> ${esc(line[idx - 1].note)}<br>` : '') + '<span class="prompt">התור שלכם – מה מהלך הפתיחה?</span>';
         }
@@ -654,6 +799,7 @@
     const solved = Object.keys(progress.puzzles).length;
     shell({ tab: 'puzzles', title: 'חידות טקטיות' }, `
       <button class="daily-strip" data-go="daily"><span>📅</span><div><strong>חידת היום: ${esc(dp.name)}</strong><small>${dailyDone ? '✓ נפתרה היום' : 'בונוס <bdi dir="ltr">+25 XP</bdi>'}</small></div><span class="cc-arrow">‹</span></button>
+      <button class="daily-strip rush-strip" data-go="rush"><span>🔥</span><div><strong>רצף חידות</strong><small>כמה חידות תפתרו ברצף בלי טעות? השיא שלכם: ${progress.rushBest || 0}</small></div><span class="cc-arrow">‹</span></button>
       <p class="lead">בכל חידה יש מהלך מנצח – מט, זכייה בכלי או טקטיקה אחרת. חידה שנפתרת בניסיון הראשון מסומנת ב-✓ ונותנת נקודות. פתרתם ${solved}/${PUZZLES.length}.</p>
       ${levelChips()}
       <div class="puzzle-grid">${shown.map((p) => `
@@ -666,18 +812,20 @@
     $$('.pz-board').forEach((el) => { const b = new Board(el); b.interactive = false; const g = new Chess(el.dataset.fen); b.set(g, g.turn); });
   }
   function daily() { const p = dailyPuzzle(); puzzle(p.id, true); }
-  function puzzle(id, isDaily) {
+  function puzzle(id, mode) {
     const pz = PUZZLES.find((x) => x.id === id);
     if (!pz) return puzzles();
+    const isDaily = mode === true, isRush = mode === 'rush' && !!rushQ;
     let alive = true, busy = false, step = 0, game, failed = false;
     const me = pz.fen.split(' ')[1];
     cleanup = () => { alive = false; };
     const next = PUZZLES[PUZZLES.indexOf(pz) + 1];
-    boardShell({ back: isDaily ? 'home' : 'puzzles', title: isDaily ? 'חידת היום' : pz.name, pmin: 172 }, `
-      <div class="goal"><span>${me === 'w' ? '⚪' : '⚫'}</span><div><b>${me === 'w' ? 'הלבן' : 'השחור'} משחק ומנצח</b><small>${esc(pz.theme)} · ${LEVELS[pz.level]}</small></div></div>
+    boardShell({ back: isDaily ? 'home' : 'puzzles', title: isRush ? `🔥 רצף חידות · ${rushQ.score}` : isDaily ? 'חידת היום' : pz.name, pmin: isRush ? 180 : 172 }, `
+      <div class="goal"><span>${me === 'w' ? '⚪' : '⚫'}</span><div><b>${me === 'w' ? 'הלבן' : 'השחור'} משחק ומנצח</b><small>${isRush ? `חידה ${rushQ.i + 1} · ` : ''}${esc(pz.theme)} · ${LEVELS[pz.level]}</small></div></div>
       <div class="note" id="note"></div>
-      <div class="controls"><button class="btn" id="restart">↺ מחדש</button><button class="btn" id="hint">💡 רמז</button><button class="btn" id="show">👁 פתרון</button>
-      ${next && !isDaily ? `<button class="btn primary grow" data-go="puzzle/${next.id}">לחידה הבאה</button>` : ''}</div>`);
+      ${isRush ? `<div class="controls"><span class="rush-info">🔥 ${rushQ.score} ברצף · שיא: ${progress.rushBest || 0}</span><button class="btn" id="giveup">🏳 לסיים</button></div>`
+        : `<div class="controls"><button class="btn" id="restart">↺ מחדש</button><button class="btn" id="hint">💡 רמז</button><button class="btn" id="show">👁 פתרון</button>
+      ${next && !isDaily ? `<button class="btn primary grow" data-go="puzzle/${next.id}">לחידה הבאה</button>` : ''}</div>`}`);
     const board = new Board($('#board'), { onMove: userMove, canMove: (t) => t === me && !busy && step < pz.solution.length });
     const options = (st) => [].concat(pz.solution[st]);
     const clean = (s) => s.replace(/[+#]/g, '');
@@ -706,6 +854,13 @@
       if (!made) return;
       // אם הפתרון הרשום הוא מט – חייבים לתת מט בפועל; וכל מט בצעד האחרון מתקבל
       const ok = options(step).some((s) => clean(s) === clean(made.san) && (!s.includes('#') || test.isCheckmate())) || (step === pz.solution.length - 1 && test.isCheckmate());
+      if (!ok && isRush) {
+        busy = true; Sound.bad(); shake(board); board.render();
+        $('#note').innerHTML = `<b class="warn">${made.san} – לא נכון.</b> הרצף נגמר.`;
+        showSolution();
+        setTimeout(() => { if (alive) endRush(pz); }, 1200);
+        return;
+      }
       if (!ok) {
         failed = true; Sound.bad(); shake(board);
         toast(`${made.san} – לא המהלך הנכון. נסו שוב`, 'bad');
@@ -721,13 +876,23 @@
       if (!failed && !progress.puzzles[pz.id]) { progress.puzzles[pz.id] = true; xp += 10; }
       if (isDaily && !progress.daily[today()]) { progress.daily[today()] = true; xp += 25; }
       save(); addXp(xp);
+      if (isRush) {
+        rushQ.score++; rushQ.i++;
+        $('#note').innerHTML = `<div class="success">✓ נכון! רצף: ${rushQ.score} 🔥</div>`;
+        $('.appbar h1').textContent = `🔥 רצף חידות · ${rushQ.score}`;
+        setTimeout(() => { if (!alive) return; if (rushQ.i >= rushQ.list.length) endRush(); else puzzle(rushQ.list[rushQ.i].id, 'rush'); }, 900);
+        return;
+      }
       $('#note').innerHTML = `<div class="success">✓ ${game.isCheckmate() ? 'מט! ' : ''}נכון!</div><p class="explain"><b>למה זה עובד:</b> ${esc(pz.explain)}</p>`;
     }
-    $('#restart').onclick = start;
-    $('#hint').onclick = () => { failed = true; toast(pz.hint || 'חפשו שח, אכילה או איום.'); };
-    $('#show').onclick = () => {
+    if (isRush) $('#giveup').onclick = () => { if (!busy) { busy = true; showSolution(); endRush(pz); } };
+    else {
+      $('#restart').onclick = start;
+      $('#hint').onclick = () => { failed = true; toast(pz.hint || 'חפשו שח, אכילה או איום.'); };
+      $('#show').onclick = () => { failed = true; showSolution(); };
+    }
+    function showSolution() {
       if (step >= pz.solution.length || game.turn !== me) return;
-      failed = true;
       // הפתרון הראשון שחוקי כאן (ואם צריך מט – שבאמת נותן מט)
       let m = null;
       for (const o of options(step)) { const c = game.clone(), r = c.move(o); if (r && (!o.includes('#') || c.isCheckmate())) { m = r; break; } }
@@ -891,6 +1056,50 @@
     return opLine(op, +k);
   }
   const sanLine = (sans) => sans.map((s, i) => (i % 2 ? '' : i / 2 + 1 + '.') + s).join(' ');
+  // ---- זיהוי פתיחה: כל עמדה מכל קו בספר → באילו פתיחות וקווים היא מופיעה ----
+  const OP_FAMILY = {};
+  [['הסיציליאנית', 'najdorf dragon sveshnikov smithmorra alapin closedsicilian'], ['הפתיחה הספרדית', 'ruy marshall'], ['הפתיחה האיטלקית', 'italian twoknights'],
+    ['גמביט המלכה', 'qgd qga slav catalan'], ['הגנה הודית', 'nimzo qid bogo kid grunfeld benko benoni budapest']].forEach(([n, ids]) => ids.split(' ').forEach((i) => { OP_FAMILY[i] = n; }));
+  let bookIdx = null;
+  function bookIndex() {
+    if (bookIdx) return bookIdx;
+    const map = new Map();
+    for (const op of OPENINGS) [-1].concat(op.vars.map((_, k) => k)).forEach((k) => {
+      const g = new Chess();
+      for (const s of opLine(op, k)) {
+        if (!g.move(s)) break;
+        const key = g.positionKey();
+        let e = map.get(key);
+        if (!e) map.set(key, (e = { ops: new Set(), lines: new Set() }));
+        e.ops.add(op.id); e.lines.add(op.id + ':' + k);
+      }
+    });
+    return (bookIdx = map);
+  }
+  // שם הפתיחה של משחק: העמדה האחרונה (עד 30 מהלכים) ששייכת לפתיחה אחת בלבד
+  function openingNameOf(g) {
+    if (g.startFen !== Chess.START_FEN) return null;
+    const idx = bookIndex();
+    let name = null;
+    for (let i = 1; i < Math.min(g.positions.length, 31); i++) {
+      const e = idx.get(g.positions[i]);
+      if (!e) continue;
+      if (e.ops.size > 1) { const fams = new Set([...e.ops].map((x) => OP_FAMILY[x] || x)); if (fams.size === 1 && OP_FAMILY[[...e.ops][0]]) name = { id: [...e.ops][0], name: [...fams][0] }; continue; }
+      const op = OPENINGS.find((o) => o.id === [...e.ops][0]);
+      const k = e.lines.size === 1 ? +[...e.lines][0].split(':')[1] : -1;
+      name = { id: op.id, name: op.name + (k >= 0 ? ' – ' + op.vars[k].name : '') };
+    }
+    return name;
+  }
+  // מציג את שם הפתיחה בכותרת המסך (או את הכותרת הרגילה)
+  function opTitle(g, def) {
+    const h = $('.appbar h1');
+    if (!h) return;
+    const n = openingNameOf(g);
+    h.textContent = n ? '📖 ' + n.name : def;
+    h.title = n ? n.name : '';
+  }
+  const PIECE_HE = { p: 'הרגלי', n: 'הפרש', b: 'הרץ', r: 'הצריח', q: 'המלכה', k: 'המלך' };
 
   function play() {
     const saved = JSON.parse(localStorage.getItem(GKEY) || 'null');
@@ -904,6 +1113,7 @@
         <h2 class="section-title">בחרו רמה</h2>
         <div class="level-list">${[1, 2, 3, 4, 5, 6].map((l) => `
           <button class="level-opt${playPrefs.level === l ? ' on' : ''}" data-l="${l}"><span class="lvl-num">${l}</span><span class="row-main"><strong>${LEVEL_INFO[l][0]}</strong><small>${LEVEL_INFO[l][1]}</small></span></button>`).join('')}</div>
+        <section class="settings"><label class="setting-row"><span><strong>🧑‍🏫 מאמן אישי</strong><small>לפני טעות גסה המאמן עוצר אתכם, מסביר מה הבעיה ונותן לחשוב שוב</small></span><input type="checkbox" class="switch" id="coach" ${playPrefs.coach !== false ? 'checked' : ''}></label></section>
       </div>
       <div id="friend-only">
         <p class="lead">שני שחקנים על אותו מכשיר – מעבירים את הטלפון או משחקים מול המחשב על השולחן. הלבן מתחיל.</p>
@@ -926,6 +1136,7 @@
     $$('[data-l]').forEach((b) => b.addEventListener('click', () => { playPrefs.level = +b.dataset.l; persist(); $$('[data-l]').forEach((x) => x.classList.toggle('on', x === b)); }));
     $$('[data-t]').forEach((b) => b.addEventListener('click', () => { playPrefs.time = b.dataset.t; persist(); $$('[data-t]').forEach((x) => x.classList.toggle('on', x === b)); }));
     $('#autoflip').onchange = (e) => { playPrefs.autoFlip = e.target.checked; persist(); };
+    $('#coach').onchange = (e) => { playPrefs.coach = e.target.checked; persist(); };
     const descStart = () => {
       const mv = startMoves(playPrefs.start);
       $('#startDesc').innerHTML = mv.length ? `המשחק יתחיל אחרי: <bdi dir="ltr" class="san">${sanLine(mv)}</bdi>` : 'מהעמדה ההתחלתית – כל המהלכים שלכם.';
@@ -937,7 +1148,7 @@
     $('#start').onclick = () => {
       const friend = playPrefs.mode === 'friend';
       const color = friend ? 'w' : playPrefs.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : playPrefs.color;
-      startGame({ mode: playPrefs.mode, color, level: playPrefs.level, autoFlip: friend && playPrefs.autoFlip, moves: startMoves(playPrefs.start) });
+      startGame({ mode: playPrefs.mode, color, level: playPrefs.level, autoFlip: friend && playPrefs.autoFlip, coach: !friend && playPrefs.coach !== false, moves: startMoves(playPrefs.start) });
     };
   }
 
@@ -1060,7 +1271,7 @@
       if (over) note.innerHTML = `<b>${overText}</b>`;
       else if (busy) note.innerHTML = '<span class="thinking">המחשב חושב</span>' + (board.premove ? ' · <b>פרי-מוב מוכן</b>' : '<br><small class="muted">אפשר כבר לתכנן את המהלך הבא (פרי-מוב)</small>');
       else if (friend) note.innerHTML = (game.inCheck() ? '<b class="warn">שח!</b> ' : '') + `התור של ה<b>${sideName(game.turn)}</b>.`;
-      else note.innerHTML = game.inCheck() ? '<b class="warn">שח!</b> התור שלכם – הצילו את המלך.' : 'התור שלכם.';
+      else note.innerHTML = (game.inCheck() ? '<b class="warn">שח!</b> התור שלכם – הצילו את המלך.' : 'התור שלכם.') + (coachOn ? ' <small class="muted">🧑‍🏫 המאמן שומר עליכם</small>' : '');
       if (view !== null) note.innerHTML += '<br><small class="muted">מציגים עמדה קודמת. ⏭ חוזר לעמדה הנוכחית.</small>';
     }
     function shown() {
@@ -1074,7 +1285,7 @@
       const mv = $('#moves');
       mv.innerHTML = moveListHtml(game, view === null ? game.history.length - 1 : view - 1);
       if (view === null) mv.scrollTop = mv.scrollHeight;
-      bars(); status();
+      bars(); status(); opTitle(game, friend ? 'משחק נגד חבר' : 'משחק נגד המחשב');
     }
     function go(to) {
       const n = game.history.length;
@@ -1116,8 +1327,15 @@
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       if (!alive || over || game.fen() !== fenAt) return;
       busy = false;
+      const keyBefore = game.positions[game.positions.length - 1];
       if (res) applyMove({ from: res.from, to: res.to, promotion: res.promotion });
       render(view === null);
+      // המחשב יצא מתורת הפתיחות – מזכירים מה עושים עכשיו
+      if (!st.leftBook && game.startFen === Chess.START_FEN && game.history.length >= 2 && game.history.length <= 24 && bookIndex().has(keyBefore) && !bookIndex().has(game.positions[game.positions.length - 1])) {
+        st.leftBook = true; persist();
+        toast('🧭 המחשב יצא מהספר! עכשיו לפי העקרונות: מה הוא מאיים? מרכז, פיתוח, הצרחה');
+      }
+      coachPrep();
       // פרי-מוב: אם תכננתם מהלך מראש – הוא מבוצע עכשיו (אם הוא עדיין חוקי)
       const pre = board.premove;
       if (pre) {
@@ -1133,11 +1351,53 @@
         }, 120);
       }
     }
+    // ---- מאמן אישי: בודק כל מהלך שלכם, ועוצר לפני טעות גסה ----
+    const coachOn = !friend && !!st.coach;
+    let coachPre = null;
+    function coachPrep() {
+      if (!coachOn || over || game.turn !== youColor || game.isGameOver()) return;
+      const fen = game.fen();
+      if (coachPre && coachPre.fen === fen) return;
+      coachPre = { fen, p: think(fen, { depth: 64, timeMs: 450 }) };
+    }
+    async function coachCheck(prep) {
+      busy = true;
+      $('#note').innerHTML = '<span class="thinking">🧑‍🏫 המאמן בודק את המהלך</span>';
+      const fenAfter = game.fen(), last = game.history[game.history.length - 1];
+      const [b, a] = await Promise.all([prep, think(fenAfter, { depth: 64, timeMs: 450 })]);
+      if (!alive || over || game.fen() !== fenAfter) return;
+      busy = false;
+      if (b && a) {
+        const before = winPct(b.score), after = winPct(-a.score);
+        const isBest = b.from === last.from && b.to === last.to;
+        if (!isBest && before > 30 && before - after >= 18) { coachWarn(last, a); return; }
+      }
+      computer();
+    }
+    function coachWarn(last, a) {
+      const g = game.clone(), r = g.move({ from: a.from, to: a.to, promotion: a.promotion });
+      let why;
+      if (isMate(a.score) && a.score > 0) why = `אחרי המהלך הזה ליריב יש <b>מט</b>! הוא מתחיל ב-<b class="san">${r ? r.san : ''}</b>.`;
+      else if (r && r.captured) why = `היריב יכול לשחק <b class="san">${r.san}</b> ולאכול לכם את ${PIECE_HE[r.captured.toLowerCase()]}.`;
+      else why = `היריב עונה <b class="san">${r ? r.san : ''}</b> ומקבל עמדה הרבה יותר טובה.`;
+      board.setArrows([[a.from, a.to, 'bad']]);
+      Sound.bad();
+      const goOn = () => { board.setArrows([]); computer(); };
+      celebrate('🧑‍🏫', 'רגע, המאמן כאן!', `המהלך <b class="san">${last.san}</b> הוא טעות גסה.<br>${why}<br><small class="muted">החץ האדום מראה את התשובה של היריב.</small>`, [
+        { label: '↶ לחשוב שוב', primary: true, fn: () => {
+          game.undo(); persist(); board.setArrows([]); render(); coachPrep();
+          progress.coachSaves = (progress.coachSaves || 0) + 1; save();
+          toast('בדקו: האם כל הכלים שלכם מוגנים? מה היריב מאיים?');
+        } },
+        { label: 'להמשיך בכל זאת', fn: goOn }], goOn);
+    }
     function userMove(mv) {
       if (view !== null || over) return;
+      const fenB = game.fen();
+      const prep = coachOn ? (coachPre && coachPre.fen === fenB ? coachPre.p : think(fenB, { depth: 64, timeMs: 450 })) : null;
       if (!applyMove(mv)) return;
       render(!mv.dragged && !st.autoFlip);
-      computer();
+      if (prep && !game.isGameOver()) coachCheck(prep); else computer();
     }
     function analyze() {
       localStorage.setItem(AKEY, JSON.stringify({ startFen: game.startFen, moves: game.history.map((m) => m.san), orient: board.orientation, engine: true, autoReview: game.history.length >= 2 }));
@@ -1160,7 +1420,7 @@
       if (st.autoFlip) board.orientation = game.turn;
       tickFrom = Date.now();
       persist(); render();
-      computer();
+      computer(); coachPrep();
     };
     if ($('#hint')) $('#hint').onclick = async () => {
       if (busy || over || game.turn !== youColor || view !== null) return;
@@ -1181,7 +1441,7 @@
     };
     board.set(game, st.autoFlip ? game.turn : youColor);
     render();
-    computer();
+    computer(); coachPrep();
   }
 
   // ================= לוח ניתוח + ניתוח משחק מלא =================
@@ -1311,7 +1571,7 @@
       mv.innerHTML = moveListHtml(game, view === null ? game.history.length - 1 : view - 1);
       if (reviewing && rv) $$('.mv', mv).forEach((el) => { const c = rv.cls[+el.dataset.i]; el.classList.add('g-' + c); if (BAD.includes(c)) el.insertAdjacentHTML('beforeend', `<sup>${GRADES[c].sym}</sup>`); });
       if (view === null) mv.scrollTop = mv.scrollHeight;
-      if (reviewing && rv) showReview(); else evaluateNow();
+      if (reviewing && rv) showReview(); else evaluateNow(); opTitle(shown(), 'לוח ניתוח');
     }
 
     // ---- ניתוח משחק מלא ----
@@ -1530,7 +1790,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 5.2 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 5.3 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));
@@ -1547,10 +1807,10 @@
       ${sec('👆', 'איך מזיזים כלים', '<p>לוחצים על כלי שלכם – הוא מסומן, ונקודות מופיעות על המשבצות שהוא יכול לזוז אליהן (עיגול = אכילה). לוחצים על המשבצת הרצויה. אפשר גם לגרור את הכלי.</p><p>כשרגלי מגיע לשורה האחרונה – נפתח חלון לבחירת הכלי החדש.</p>')}
       ${sec('🎓', 'שיעורים – לכל הרמות', `<p>${LESSONS.length} שיעורים, מחולקים ל-6 מסלולים:</p><ul>${window.LESSON_TRACKS.map((t) => `<li><b>${t.name}</b> (${LEVELS[t.level]}) – ${t.desc}</li>`).join('')}</ul><p>בחלק מהשלבים יש <b>משימה</b>: צריך לבצע מהלך על הלוח כדי להמשיך. כל שיעור שהושלם נותן 20 נקודות. מי שכבר יודע לשחק יכול לדלג ישר למסלול שמתאים לו.</p>`)}
       ${sec('📶', 'הרמות', '<p>כל התוכן מסומן ב-4 רמות: <b>מתחילים</b> (חוקים ורעיונות בסיסיים), <b>בינוניים</b> (טקטיקה ודפוסי מט), <b>מתקדמים</b> (אסטרטגיה ותורת הסיומים) ו<b>מומחים</b> (פתיחות עמוקות, קומבינציות היסטוריות וטכניקות קשות). בהתחלה כל אחד בוחר את הרמה שלו, והאפליקציה מציגה קודם את התוכן של הרמה הזו (מסומנת ב-★) וקובעת רמה מתאימה למחשב. אפשר להחליף רמה בכל רגע – בבית או בפרופיל – ובכל רשימה אפשר לבחור "הכול".</p><p>המחשב משחק ב-6 רמות, מ"מתחיל" ועד "אלוף".</p>')}
-      ${sec('♜', 'פתיחות', '<p>הפתיחה היא תחילת המשחק. לכל פתיחה שני מצבים:</p><ul><li><b>לימוד</b> – עוברים מהלך-מהלך. החץ הירוק מראה מה יקרה, וההסבר אומר למה.</li><li><b>תרגול</b> – אתם משחקים את המהלכים שלכם, והמחשב משחק את הצד השני. 0 טעויות = 3 כוכבים.</li></ul><p>לכל פתיחה יש כמה <b>קווים</b>: הקו הראשי ווריאנטים חשובים (למשל גמביט אוונס באיטלקית או ברלין בספרדית). בוחרים קו ברשימה שליד "לימוד/תרגול". הקו מתפצל מהקו הראשי במקום שמסומן בהסבר.</p><p>רמז בתרגול נספר כטעות.</p>')}
+      ${sec('♜', 'פתיחות', '<p>הפתיחה היא תחילת המשחק. לכל פתיחה שני מצבים:</p><ul><li><b>לימוד</b> – עוברים מהלך-מהלך. החץ הירוק מראה מה יקרה, וההסבר אומר למה.</li><li><b>תרגול</b> – אתם משחקים את המהלכים שלכם, והמחשב משחק את הצד השני. 0 טעויות = 3 כוכבים.</li></ul><p>לכל פתיחה יש כמה <b>קווים</b>: הקו הראשי ווריאנטים חשובים (למשל גמביט אוונס באיטלקית או ברלין בספרדית). בוחרים קו ברשימה שליד "לימוד/תרגול". הקו מתפצל מהקו הראשי במקום שמסומן בהסבר.</p><p>רמז בתרגול נספר כטעות.</p><p><b>📘 מדריך:</b> לכל פתיחה יש מדריך מלא – למה היא טובה, הרעיונות, התוכנית, מה עושים כשהיריב יוצא מהספר וטעויות נפוצות. יש גם דף "10 עקרונות הפתיחה".</p><p><b>🎲 יריב מפתיע:</b> המחשב משחק את הפתיחה ופתאום סוטה מהספר. אתם משחקים 4 מהלכים, וכל מהלך מקבל ציון (★ מצוין, ✓ טוב, ?! סביר, ✗ טעות) והסבר.</p>')}
       ${sec('♚', 'סיומים', '<p>עמדות מסוף המשחק שכל שחקן צריך להכיר. יש שני סוגים:</p><ul><li><b>תקיפה</b> – לתת מט, להכתיר רגלי או לעצור רגלי של היריב.</li><li><b>הגנה</b> – המחשב תוקף, ואתם צריכים להחזיק מעמד מספר מהלכים בלי להפסיד.</li></ul><p>"טיפ" נותן הסבר על השיטה, "רמז" מראה מהלך טוב, ו"עמדה אחרת" נותן עוד עמדה מאותו סוג – כדי ללמוד את השיטה ולא רק לזכור עמדה אחת.</p>')}
-      ${sec('🧩', 'חידות', '<p>בכל חידה יש מהלך מנצח. כשתמצאו אותו, היריב יגיב (אם צריך) ותמשיכו עד הסוף. אחרי הפתרון מופיע הסבר: <b>למה זה עובד</b>.</p><p>חידה שנפתרת בניסיון הראשון בלי רמזים מסומנת ב-✓. כל יום יש <b>חידת יום</b> עם בונוס.</p>')}
-      ${sec('♛', 'משחק – נגד המחשב או נגד חבר', '<p><b>נגד המחשב:</b> בוחרים צבע ורמה (1 עד 6, מ"מתחיל" ועד "אלוף"). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח.</p><p><b>איך מתחילים:</b> אפשר להתחיל מהעמדה הרגילה, ממהלך ראשון לבחירה (1.e4, 1.d4, 1.c4…) או מכל פתיחה וכל וריאנט שבאפליקציה – המשחק מתחיל אחרי מהלכי הפתיחה.</p><p><b>פרי-מוב:</b> בזמן שהמחשב חושב אפשר כבר להזיז את הכלי שלכם – המהלך מסומן באדום ומבוצע מיד אחרי מהלך המחשב (אם הוא עדיין חוקי). לחיצה על משבצת ריקה מבטלת.</p><p><b>נגד חבר:</b> שני שחקנים על אותו מכשיר. אפשר להפעיל סיבוב אוטומטי – הלוח מסתובב אחרי כל מהלך לשחקן שתורו. יש כפתור להצעת תיקו.</p><p><b>שעון:</b> אפשר לשחק בלי שעון או עם זמן – "5 דק׳" = 5 דקות לכל שחקן; "3+2" = 3 דקות ועוד 2 שניות על כל מהלך. מי שהזמן שלו נגמר – מפסיד.</p><p><b>ניווט:</b> הכפתורים ⏮ ◀ ▶ ⏭ (או החצים במקלדת) מראים עמדות קודמות. לחיצה על מהלך ברשימה קופצת אליו.</p><p>המשחק נשמר אוטומטית. בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
+      ${sec('🧩', 'חידות', '<p>בכל חידה יש מהלך מנצח. כשתמצאו אותו, היריב יגיב (אם צריך) ותמשיכו עד הסוף. אחרי הפתרון מופיע הסבר: <b>למה זה עובד</b>.</p><p>חידה שנפתרת בניסיון הראשון בלי רמזים מסומנת ב-✓. כל יום יש <b>חידת יום</b> עם בונוס.</p><p><b>🔥 רצף חידות:</b> חידות ברצף, מהקלות לקשות. טעות אחת – והרצף נגמר. נסו לשבור את השיא שלכם!</p>')}
+      ${sec('♛', 'משחק – נגד המחשב או נגד חבר', '<p><b>נגד המחשב:</b> בוחרים צבע ורמה (1 עד 6, מ"מתחיל" ועד "אלוף"). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח.</p><p><b>איך מתחילים:</b> אפשר להתחיל מהעמדה הרגילה, ממהלך ראשון לבחירה (1.e4, 1.d4, 1.c4…) או מכל פתיחה וכל וריאנט שבאפליקציה – המשחק מתחיל אחרי מהלכי הפתיחה.</p><p><b>פרי-מוב:</b> בזמן שהמחשב חושב אפשר כבר להזיז את הכלי שלכם – המהלך מסומן באדום ומבוצע מיד אחרי מהלך המחשב (אם הוא עדיין חוקי). לחיצה על משבצת ריקה מבטלת.</p><p><b>🧑‍🏫 מאמן אישי:</b> (אפשר לכבות במסך המשחק) כל מהלך שלכם נבדק. אם הוא טעות גסה – משאיר כלי בלי הגנה או מאפשר מט – המאמן עוצר, מסביר מה היריב יכול לעשות ומאפשר לחשוב שוב.</p><p><b>📖 שם הפתיחה:</b> בזמן משחק ובלוח הניתוח הכותרת מראה באיזו פתיחה אתם נמצאים, וכשהמחשב יוצא מהספר מופיעה תזכורת לעקרונות.</p><p><b>נגד חבר:</b> שני שחקנים על אותו מכשיר. אפשר להפעיל סיבוב אוטומטי – הלוח מסתובב אחרי כל מהלך לשחקן שתורו. יש כפתור להצעת תיקו.</p><p><b>שעון:</b> אפשר לשחק בלי שעון או עם זמן – "5 דק׳" = 5 דקות לכל שחקן; "3+2" = 3 דקות ועוד 2 שניות על כל מהלך. מי שהזמן שלו נגמר – מפסיד.</p><p><b>ניווט:</b> הכפתורים ⏮ ◀ ▶ ⏭ (או החצים במקלדת) מראים עמדות קודמות. לחיצה על מהלך ברשימה קופצת אליו.</p><p>המשחק נשמר אוטומטית. בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
       ${sec('🔍', 'לוח ניתוח', '<p>לוח חופשי שבו מזיזים את שני הצדדים. <b>מנוע הניתוח</b> מראה בפס שמעל הלוח מי עדיף (מספר חיובי = הלבן עדיף, שלילי = השחור; #3 = מט בשלושה מהלכים), ומצייר חץ למהלך הטוב ביותר.</p><p>אפשר לטעון עמדה (FEN) או משחק שלם (PGN) – למשל משחק שהעתקתם מאתר אחר – ולהעתיק אותם החוצה. ומכל עמדה בלוח אפשר להתחיל משחק נגד המחשב.</p><p><b>📊 ניתוח משחק:</b> בסוף כל משחק (או בכפתור "ניתוח") המחשב בודק כל מהלך ונותן לו ציון: 📖 תורת פתיחות, ★ הטוב ביותר, ✓ טוב, ?! אי-דיוק, ? טעות, ?? טעות חמורה. רואים <b>אחוז דיוק</b> לכל צד, <b>גרף</b> של מי עדיף לאורך המשחק (לחיצה על הגרף קופצת לרגע הזה), ובכל טעות: <span style="color:#2f9e57">חץ ירוק</span> = מה היה עדיף, <span style="color:#d93b30">חץ אדום</span> = התשובה של היריב. "הטעות הבאה" קופץ ישר לרגעים החשובים.</p>')}
       ${sec('🏆', 'נקודות, דרגות ורצף', '<p>מקבלים נקודות ניסיון (XP): שיעור 20, כוכב בפתיחה 10, סיום 30, חידה 10, חידת היום 25, ניצחון 15 כפול הרמה.</p><p>הדרגות: ' + RANKS.map((r) => r[1]).join(' ← ') + '.</p><p>🔥 הרצף סופר כמה ימים ברציפות צברתם נקודות.</p>')}
       ${sec('📱', 'התקנה בטלפון', '<p><b>אנדרואיד (Chrome):</b> תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה".</p><p><b>אייפון (Safari):</b> כפתור השיתוף ← "הוסף למסך הבית".</p><p>אחרי ההתקנה האפליקציה נפתחת במסך מלא ועובדת גם בלי אינטרנט.</p>')}

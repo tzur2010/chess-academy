@@ -474,3 +474,13 @@ h1, h2 { margin: 0; }
 .btn.block { width: 100%; }
 .og-btn { padding: 6px 10px; font-size: .85rem; white-space: nowrap; flex: 0 0 auto; }
 .op-top .segmented button { white-space: nowrap; } .op-top .line-select { min-width: 0; flex: 1 1 0; }
+
+/* ===== יריב מפתיע / רצף חידות ===== */
+.sp-score { display: flex; gap: 6px; align-items: center; justify-content: center; }
+.sp-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .85rem; background: var(--surface-2); color: var(--muted); }
+.sp-dot[class*="g-"] { background: var(--g, var(--primary)); color: #fff; }
+.sp-pts { margin-inline-start: 8px; font-weight: 800; color: var(--primary); }
+.sp-g { font-weight: 800; color: var(--g, var(--primary)); }
+.rush-info { flex: 1; align-self: center; font-weight: 700; }
+.rush-strip { margin-top: 8px; border-inline-start: 4px solid #ff7a18; }
+.sp-note { max-height: 8.2em; overflow-y: auto; }

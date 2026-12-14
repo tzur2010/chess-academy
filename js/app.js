@@ -155,7 +155,7 @@
     if (!progress.onboarded && name !== 'welcome') { location.replace('#welcome'); return; }
     // משתמש ותיק שעוד לא בחר רמה – בוחר עכשיו (פעם אחת)
     if (progress.onboarded && !progress.level && ['home', 'learn', 'puzzles'].includes(name || 'home')) { levelView(); return; }
-    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, analysis, profile, guide, welcome, level: levelView, opguide: opGuide, surprise, rush };
+    const views = { home, learn, lesson, opening, endgame, puzzles, puzzle, daily, play, game: gameView, analysis, profile, guide, welcome, level: levelView, opguide: opGuide, surprise, rush, mine };
     (views[name] || home)(id);
     window.scrollTo(0, 0);
   }
@@ -281,6 +281,7 @@
         ${tile('puzzles', ring(cnt(progress.puzzles), PUZZLES.length), 'חידות')}
       </section>
       <button class="play-banner" data-go="play"><span>♛</span><div><strong>משחק נגד המחשב</strong><small>${progress.games.w} ניצחונות · ${progress.games.d} תיקו · ${progress.games.l} הפסדים</small></div><b class="btn primary">שחקו</b></button>
+      <button class="play-banner mine-banner" data-go="mine"><span>🌐</span><div><strong>הסגנון שלי</strong><small>חברו את chess.com או lichess – וקבלו ניתוח של המשחקים שלכם</small></div></button>
       <button class="link-row" data-go="guide">📖 מדריך: איך משתמשים באפליקציה</button>`);
     function tile(go, svg, label) { return `<button class="tile" data-go="${go}">${svg}<span>${label}</span></button>`; }
     const b = new Board($('#dailyBoard'));
@@ -1126,6 +1127,7 @@
       <div class="chips wrap">${TIME_CONTROLS.map(([k, v]) => `<button class="filter${playPrefs.time === k ? ' on' : ''}" data-t="${k}"><bdi>${v}</bdi></button>`).join('')}</div>
       <p class="muted small" style="margin:0">"3+2" = שלוש דקות לכל שחקן, ועוד 2 שניות על כל מהלך.</p>
       <button class="btn primary big block" id="start">התחילו משחק חדש</button>
+      <button class="row" data-go="mine"><span class="row-icon">🌐</span><span class="row-main"><strong>המשחקים שלי ב-chess.com וב-lichess</strong><small>מחברים שם משתמש ומקבלים ניתוח של סגנון המשחק, הפתיחות והטעויות – וכל משחק נפתח בלוח הניתוח</small></span><span class="cc-arrow">‹</span></button>
       <button class="row" data-go="analysis"><span class="row-icon">🔍</span><span class="row-main"><strong>לוח ניתוח</strong><small>מזיזים כלים בחופשיות, טוענים עמדה או משחק, והמחשב מראה מי עדיף ומה המהלך הטוב ביותר</small></span><span class="cc-arrow">‹</span></button>
       <p class="muted small center">נגד המחשב – ניצחונות: ${progress.games.w} · תיקו: ${progress.games.d} · הפסדים: ${progress.games.l}</p>`);
     const persist = () => localStorage.setItem('ca-play', JSON.stringify(playPrefs));
@@ -1756,6 +1758,327 @@
   }
 
   // ================= פרופיל והגדרות =================
+  // ================= המשחקים שלי ב-chess.com וב-lichess: סגנון, פתיחות, ניתוח =================
+  const MKEY = 'ca-mine', DKEY = 'ca-mine-deep';
+  const SPEED_HE = { bullet: 'בולט', blitz: 'בליץ', rapid: 'ראפיד', classical: 'קלאסי', daily: 'יומי' };
+  const SRC_HE = { cc: 'chess.com', li: 'lichess' };
+  let mineFilter = { src: 'all', speed: 'all' };
+  const mineLoad = () => JSON.parse(localStorage.getItem(MKEY) || 'null') || { accounts: { cc: '', li: '' }, games: [], fetched: 0 };
+  const mineSave = (d) => { try { localStorage.setItem(MKEY, JSON.stringify(d)); } catch (e) { d.games = d.games.slice(0, 80); localStorage.setItem(MKEY, JSON.stringify(d)); } };
+  const deepLoad = () => JSON.parse(localStorage.getItem(DKEY) || '{}');
+
+  // ---- הורדת משחקים ----
+  const CC_DRAW = ['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient'];
+  const CC_HOW = { checkmated: 'mate', resigned: 'resign', timeout: 'time', abandoned: 'abandon', win: 'other' };
+  function ccOpening(url) {
+    if (!url) return '';
+    const seg = decodeURIComponent(url.split('/').pop() || '').split('...')[0].replace(/-\d+\..*$/, '');
+    return seg.replace(/-/g, ' ').trim();
+  }
+  async function fetchChessCom(user) {
+    const u = user.toLowerCase().trim();
+    const r = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`);
+    if (r.status === 404) throw new Error(`לא נמצא משתמש "${user}" ב-chess.com`);
+    if (!r.ok) throw new Error('chess.com לא עונה כרגע');
+    const arch = (await r.json()).archives || [];
+    const out = [];
+    for (let i = arch.length - 1; i >= 0 && i >= arch.length - 6 && out.length < 80; i--) {
+      const j = await (await fetch(arch[i])).json();
+      for (const g of (j.games || []).reverse()) {
+        if (g.rules !== 'chess' || out.length >= 80) continue;
+        if (g.initial_setup && !g.initial_setup.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) continue;
+        const color = g.white.username.toLowerCase() === u ? 'w' : 'b';
+        const me = color === 'w' ? g.white : g.black, op = color === 'w' ? g.black : g.white;
+        const res = me.result === 'win' ? 'w' : CC_DRAW.includes(me.result) ? 'd' : 'l';
+        const how = res === 'd' ? 'draw' : CC_HOW[res === 'w' ? op.result : me.result] || 'other';
+        const p = parseGameText(g.pgn);
+        if (!p.game || p.game.history.length < 2) continue;
+        out.push({ src: 'cc', id: 'cc' + (g.uuid || g.url), url: g.url, date: g.end_time * 1000, color, rating: me.rating, opp: op.username, oppRating: op.rating,
+          res, how, speed: g.time_class, opening: ccOpening(g.eco), moves: p.game.history.map((m) => m.san) });
+      }
+    }
+    return out;
+  }
+  async function fetchLichess(user) {
+    const r = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user.trim())}?max=80&opening=true&moves=true&clocks=false&evals=false&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence`, { headers: { Accept: 'application/x-ndjson' } });
+    if (r.status === 404) throw new Error(`לא נמצא משתמש "${user}" ב-lichess`);
+    if (!r.ok) throw new Error('lichess לא עונה כרגע');
+    const out = [], u = user.toLowerCase().trim();
+    for (const line of (await r.text()).split('\n')) {
+      if (!line.trim()) continue;
+      const g = JSON.parse(line);
+      if (g.variant !== 'standard' || ['aborted', 'noStart', 'created', 'started'].includes(g.status) || !g.moves) continue;
+      const wu = g.players.white.user, color = wu && wu.id === u ? 'w' : 'b';
+      const me = g.players[color === 'w' ? 'white' : 'black'], op = g.players[color === 'w' ? 'black' : 'white'];
+      const res = !g.winner ? 'd' : g.winner[0] === color ? 'w' : 'l';
+      const how = res === 'd' ? 'draw' : { mate: 'mate', resign: 'resign', outoftime: 'time', timeout: 'abandon' }[g.status] || 'other';
+      const sp = { ultraBullet: 'bullet', correspondence: 'daily' }[g.speed] || g.speed;
+      out.push({ src: 'li', id: 'li' + g.id, url: 'https://lichess.org/' + g.id, date: g.lastMoveAt || g.createdAt, color, rating: me.rating, opp: op.user ? op.user.name : 'AI ' + (op.aiLevel || ''), oppRating: op.rating,
+        res, how, speed: sp, opening: g.opening ? g.opening.name : '', moves: g.moves.split(' ') });
+      if (out.length >= 80) break;
+    }
+    return out;
+  }
+  async function mineRefresh(d) {
+    const errs = [], all = [];
+    const jobs = [];
+    if (d.accounts.cc) jobs.push(fetchChessCom(d.accounts.cc).then((g) => all.push(...g)).catch((e) => errs.push(e.message || 'שגיאה ב-chess.com')));
+    if (d.accounts.li) jobs.push(fetchLichess(d.accounts.li).then((g) => all.push(...g)).catch((e) => errs.push(e.message || 'שגיאה ב-lichess')));
+    await Promise.all(jobs);
+    if (all.length || !errs.length) { d.games = all.sort((a, b) => b.date - a.date); d.fetched = Date.now(); mineSave(d); }
+    return errs;
+  }
+
+  // ---- ניתוח סגנון (בלי מנוע – מהמהלכים עצמם) ----
+  function mineStats(games) {
+    const s = { n: games.length, res: { w: 0, d: 0, l: 0 }, byColor: { w: { w: 0, d: 0, l: 0 }, b: { w: 0, d: 0, l: 0 } }, howW: {}, howL: {},
+      castled: 0, castleMove: 0, long: 0, oppCastle: 0, checks: 0, caps: 0, myMoves: 0, earlyQ: 0, len: 0, shortDec: 0, dec: 0, shortLoss: 0,
+      openings: { w: {}, b: {} }, first: { w: {}, vsE4: {}, vsD4: {} } };
+    for (const g of games) {
+      s.res[g.res]++; s.byColor[g.color][g.res]++;
+      if (g.res === 'w') s.howW[g.how] = (s.howW[g.how] || 0) + 1;
+      if (g.res === 'l') s.howL[g.how] = (s.howL[g.how] || 0) + 1;
+      const mv = g.moves, mine = (i) => (i % 2 === 0) === (g.color === 'w');
+      s.len += Math.ceil(mv.length / 2);
+      if (g.res !== 'd') { s.dec++; if (mv.length <= 50) { s.shortDec++; if (g.res === 'l') s.shortLoss++; } }
+      let myCastle = null, opCastle = null, myCount = 0, qEarly = false;
+      mv.forEach((san, i) => {
+        if (mine(i)) {
+          myCount++;
+          if (san.includes('+') || san.includes('#')) s.checks++;
+          if (san.includes('x')) s.caps++;
+          if (san.startsWith('O-O') && !myCastle) { myCastle = san.startsWith('O-O-O') ? 'L' : 'S'; s.castleMove += Math.ceil((i + 1) / 2); }
+          if (san[0] === 'Q' && myCount <= 6) qEarly = true;
+        } else if (san.startsWith('O-O') && !opCastle) opCastle = san.startsWith('O-O-O') ? 'L' : 'S';
+      });
+      if (qEarly) s.earlyQ++;
+      s.myMoves += myCount;
+      if (myCastle) { s.castled++; if (myCastle === 'L') s.long++; if (opCastle && opCastle !== myCastle) s.oppCastle++; }
+      // פתיחות: השם שלנו (בעברית, עם מדריך) או השם מהאתר
+      const ch = new Chess();
+      for (const m of mv.slice(0, 30)) if (!ch.move(m)) break;
+      const ours = openingNameOf(ch);
+      const key = ours ? ours.name.split(' – ')[0] : (g.opening || '').split(':')[0] || 'אחר';
+      const mineSide = ours && OPENINGS.find((x) => x.id === ours.id).side === g.color;
+      const o = s.openings[g.color][key] = s.openings[g.color][key] || { n: 0, pts: 0, id: mineSide ? ours.id : null, en: !ours };
+      o.n++; o.pts += g.res === 'w' ? 1 : g.res === 'd' ? 0.5 : 0;
+      const bump = (obj, k) => { if (!k) return; obj[k] = obj[k] || { n: 0, pts: 0 }; obj[k].n++; obj[k].pts += g.res === 'w' ? 1 : g.res === 'd' ? 0.5 : 0; };
+      if (g.color === 'w') bump(s.first.w, mv[0]);
+      else if (mv[0] === 'e4') bump(s.first.vsE4, mv[1]);
+      else if (mv[0] === 'd4') bump(s.first.vsD4, mv[1]);
+    }
+    return s;
+  }
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  function styleOf(s) {
+    const perGame = (x) => (s.n ? x / s.n : 0);
+    const aggr = Math.min(100, Math.round(perGame(s.checks) * 9 + perGame(s.caps) * 3 + pct(s.oppCastle, s.castled) * 0.4 + pct(s.shortDec, s.dec) * 0.3));
+    const patience = Math.min(100, Math.round((s.n ? s.len / s.n : 0) * 1.6 + pct(s.res.d, s.n)));
+    const safety = Math.round(pct(s.castled, s.n) * 0.7 + Math.max(0, 30 - Math.max(0, (s.castled ? s.castleMove / s.castled : 20) - 8) * 3));
+    const timeL = s.howL.time || 0;
+    const clock = Math.max(0, 100 - pct(timeL, s.res.l) * 2);
+    const traits = [['🔥', 'תוקפנות', aggr], ['🧱', 'סבלנות', patience], ['🏰', 'בטיחות המלך', Math.min(100, safety)], ['⏱️', 'ניהול זמן', clock]];
+    let label, text;
+    if (aggr >= 60 && aggr >= patience) { label = '🔥 שחקן תוקף'; text = 'אתם אוהבים שחים, אכילות ועמדות חדות. המשחקים שלכם מסתיימים הרבה פעמים מהר. החוזק: יוזמה ומהירות. הסכנה: לפעמים התקפה בלי הכנה, ושכחה של ההגנה.'; }
+    else if (patience >= 60) { label = '🧱 שחקן סבלני ופוזיציוני'; text = 'אתם משחקים משחקים ארוכים, בונים לאט ולא ממהרים. החוזק: יציבות ומעט טעויות. הסכנה: לפעמים מפספסים הזדמנויות טקטיות ומגיעים לסיומים בלי זמן.'; }
+    else if (aggr >= 45) { label = '⚔️ שחקן טקטי'; text = 'יש לכם עין לטקטיקה ולמשחק פעיל, אבל גם סבלנות לבנות. תמשיכו לשלב – ותלמדו לזהות מתי לתקוף ומתי לחזק.'; }
+    else { label = '🎯 שחקן מאוזן'; text = 'אין לכם נטייה חזקה לצד אחד – אתם משחקים לפי העמדה. כדי להשתפר, כדאי לבחור כמה פתיחות קבועות ולחזק את הטקטיקה.'; }
+    return { traits, label, text };
+  }
+  function tipsOf(s) {
+    const t = [];
+    const castlePct = pct(s.castled, s.n), avgCastle = s.castled ? s.castleMove / s.castled : 0;
+    if (castlePct < 70) t.push(['🏰', `הצרחתם רק ב-${castlePct}% מהמשחקים. מלך באמצע הלוח הוא מטרה – הצריחו מוקדם.`, 'opguide/principles', '10 עקרונות הפתיחה']);
+    else if (avgCastle > 12) t.push(['🏰', `אתם מצריחים בממוצע במהלך ${avgCastle.toFixed(0)} – מאוחר. נסו להצריח עד המהלך ה-10.`, 'opguide/principles', '10 עקרונות הפתיחה']);
+    if (pct(s.earlyQ, s.n) > 30) t.push(['👑', `ב-${pct(s.earlyQ, s.n)}% מהמשחקים המלכה זזה כבר ב-6 המהלכים הראשונים. היריב מרוויח זמן כשהוא רודף אחריה.`, 'opguide/principles', 'עקרונות הפתיחה']);
+    const tl = s.howL.time || 0;
+    if (s.res.l >= 4 && pct(tl, s.res.l) >= 25) t.push(['⏱️', `${pct(tl, s.res.l)}% מההפסדים הם בגלל זמן. שחקו בקצב איטי יותר, או החליטו מהר יותר במהלכים פשוטים (מהלכים כפויים, החזרת כלי).`, null, null]);
+    const ml = s.howL.mate || 0;
+    if (s.res.l >= 4 && pct(ml, s.res.l) >= 25) t.push(['⚠️', `${pct(ml, s.res.l)}% מההפסדים הם במט. תרגלו דפוסי מט – כדי לזהות אותם לפני שהם קורים.`, 'rush', '🔥 רצף חידות']);
+    if (s.dec >= 6 && pct(s.shortLoss, s.res.l) >= 40) t.push(['💥', `הרבה הפסדים קורים מהר (עד 25 מהלכים) – בדרך כלל זו טעות טקטית מוקדמת. לפני כל מהלך: מה היריב מאיים?`, 'puzzles', 'חידות טקטיות']);
+    const sc = (c) => { const r = s.byColor[c], n = r.w + r.d + r.l; return n ? (r.w + r.d / 2) / n : null; };
+    const w = sc('w'), b = sc('b');
+    if (w !== null && b !== null && w - b > 0.15) t.push(['⚫', `עם שחור אתם מצליחים הרבה פחות (${Math.round(b * 100)}% לעומת ${Math.round(w * 100)}% בלבן). כדאי לחזק הגנה קבועה נגד 1.e4 ונגד 1.d4.`, 'learn/openings', 'הגנות לשחור']);
+    if (w !== null && b !== null && b - w > 0.15) t.push(['⚪', `עם לבן אתם מצליחים פחות (${Math.round(w * 100)}% לעומת ${Math.round(b * 100)}% בשחור). בחרו פתיחה לבנה אחת ותלמדו אותה לעומק.`, 'learn/openings', 'פתיחות ללבן']);
+    for (const c of ['w', 'b']) {
+      const worst = Object.entries(s.openings[c]).filter(([, o]) => o.n >= 3 && o.pts / o.n < 0.4).sort((x, y) => x[1].pts / x[1].n - y[1].pts / y[1].n)[0];
+      if (worst) t.push(['📉', `${c === 'w' ? 'בלבן' : 'בשחור'}, במשחקים של "${worst[0]}", הצלחתם רק ${pct(worst[1].pts, worst[1].n)}% ב-${worst[1].n} משחקים.`, worst[1].id ? 'opguide/' + worst[1].id : 'learn/openings', worst[1].id ? '📘 המדריך לפתיחה' : 'ללמוד פתיחות']);
+    }
+    if (!t.length) t.push(['🌟', 'לא מצאנו חולשה בולטת – כל הכבוד! המשיכו עם ניתוח עומק כדי למצוא איפה בדיוק מאבדים נקודות.', null, null]);
+    return t;
+  }
+
+  // ---- ניתוח עומק במנוע: דיוק, טעויות ובאיזה שלב של המשחק ----
+  let deepRun = null;
+  function gamePhase(g) {
+    let m = 0;
+    for (const p of g.board) if (p) m += { q: 9, r: 5, b: 3, n: 3 }[p.toLowerCase()] || 0;
+    return m <= 26 ? 'end' : 'mid';
+  }
+  function deepAnalyze(games, onProgress) {
+    const store = deepLoad(), todo = games.filter((g) => !store[g.id] && g.moves.length >= 10).slice(0, 10);
+    let w;
+    try { w = new Worker('js/engine-worker.js' + VQ); } catch (e) { return Promise.resolve(store); }
+    const ask = (fen) => new Promise((res) => { w.onmessage = (e) => res(e.data.result); w.postMessage({ id: 1, fen, opts: { depth: 64, timeMs: 70 } }); });
+    const total = todo.reduce((a, g) => a + Math.min(g.moves.length, 120) + 1, 0);
+    let done = 0, stop = false;
+    deepRun = { cancel: () => { stop = true; w.terminate(); } };
+    return (async () => {
+      for (const g of todo) {
+        const moves = g.moves.slice(0, 120), ch = new Chess(), ev = [], best = [], phase = [];
+        for (let i = 0; i <= moves.length; i++) {
+          if (stop) return store;
+          if (ch.isGameOver()) { ev.push(ch.isCheckmate() ? (ch.turn === 'w' ? -window.Engine.MATE : window.Engine.MATE) : 0); best.push(null); }
+          else {
+            const r = await ask(ch.fen());
+            ev.push(r ? (ch.turn === 'w' ? r.score : -r.score) : 0);
+            const bm = r && ch.moves().find((x) => x.from === r.from && x.to === r.to);
+            best.push(bm ? { san: bm.san } : null);
+          }
+          phase.push(i < 20 ? 'open' : gamePhase(ch));
+          done++; onProgress(done / total);
+          if (i < moves.length && !ch.move(moves[i])) break;
+        }
+        const n = ev.length - 1;
+        const gr = gradeGame({ start: Chess.START_FEN, moves: moves.slice(0, n), ev, best });
+        const mine = (i) => (i % 2 === 0) === (g.color === 'w');
+        const ph = { open: { n: 0, bad: 0 }, mid: { n: 0, bad: 0 }, end: { n: 0, bad: 0 } };
+        let blunders = 0, mistakes = 0, firstBad = null;
+        gr.cls.forEach((c, i) => {
+          if (!mine(i)) return;
+          ph[phase[i]].n++;
+          if (c === 'mistake' || c === 'blunder') { ph[phase[i]].bad++; if (firstBad === null) firstBad = i; }
+          if (c === 'blunder') blunders++; if (c === 'mistake') mistakes++;
+        });
+        store[g.id] = { acc: gr.acc[g.color], blunders, mistakes, ph, firstBad };
+        try { localStorage.setItem(DKEY, JSON.stringify(store)); } catch (e) { /* מלא */ }
+      }
+      w.terminate(); deepRun = null;
+      return store;
+    })();
+  }
+
+  function openAnalysis(g) {
+    localStorage.setItem(AKEY, JSON.stringify({ startFen: Chess.START_FEN, moves: g.moves, orient: g.color, engine: true, autoReview: true }));
+    location.hash = 'analysis';
+  }
+
+  // ---- המסך ----
+  function mine() {
+    const d = mineLoad();
+    const has = d.accounts.cc || d.accounts.li;
+    if (!has || mine.editing) {
+      shell({ back: 'profile', title: 'המשחקים שלי באינטרנט' }, `<div class="mine">
+        <p class="lead">מחברים את שם המשתמש שלכם, והאפליקציה מורידה את המשחקים האחרונים שלכם ומנתחת: <b>סגנון משחק</b>, <b>פתיחות</b> חזקות וחלשות, <b>איך אתם מנצחים ומפסידים</b> – ומה כדאי לשפר. כל משחק אפשר לפתוח בלוח הניתוח.</p>
+        <section class="settings mine-form">
+          <label class="mine-field"><span><b>chess.com</b> – שם משתמש</span><input id="ccUser" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="username" value="${esc(d.accounts.cc)}"></label>
+          <label class="mine-field"><span><b>lichess</b> – שם משתמש</span><input id="liUser" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="username" value="${esc(d.accounts.li)}"></label>
+        </section>
+        <p class="muted small">אפשר למלא אחד או שניים. לא צריך סיסמה – משתמשים רק במשחקים הציבוריים. שמות המשתמש נשמרים רק במכשיר שלכם.</p>
+        <button class="btn primary big block" id="connect">חיבור והורדת משחקים</button>
+        ${has ? '<button class="btn block" id="cancelEdit">ביטול</button>' : ''}</div>`);
+      $('#connect').onclick = async () => {
+        const cc = $('#ccUser').value.trim(), li = $('#liUser').value.trim();
+        if (!cc && !li) { toast('הכניסו לפחות שם משתמש אחד', 'bad'); return; }
+        if (!/^[\w-]{0,30}$/.test(cc) || !/^[\w-]{0,30}$/.test(li)) { toast('שם משתמש יכול להכיל רק אותיות באנגלית, מספרים, _ ו--', 'bad'); return; }
+        const b = $('#connect'); b.disabled = true; b.innerHTML = '<span class="thinking">מורידים משחקים</span>';
+        const nd = { accounts: { cc, li }, games: [], fetched: 0 };
+        const errs = await mineRefresh(nd);
+        if (location.hash !== '#mine') return;
+        if (!nd.games.length) { b.disabled = false; b.textContent = 'חיבור והורדת משחקים'; toast(errs[0] || 'לא נמצאו משחקים', 'bad'); return; }
+        localStorage.removeItem(DKEY);
+        mine.editing = false; if (errs.length) toast(errs.join(' · '), 'bad'); mine();
+      };
+      if ($('#cancelEdit')) $('#cancelEdit').onclick = () => { mine.editing = false; mine(); };
+      return;
+    }
+    const games = d.games.filter((g) => (mineFilter.src === 'all' || g.src === mineFilter.src) && (mineFilter.speed === 'all' || g.speed === mineFilter.speed));
+    const s = mineStats(games), st = styleOf(s), deep = deepLoad();
+    const srcs = [...new Set(d.games.map((g) => g.src))], speeds = [...new Set(d.games.map((g) => g.speed))].filter((x) => SPEED_HE[x]);
+    const chip = (k, v, label) => `<button class="filter${mineFilter[k] === v ? ' on' : ''}" data-mf="${k}:${v}">${label}</button>`;
+    // דירוג נוכחי לכל אתר וקצב (מהמשחק האחרון) ושינוי לאורך המשחקים שהורדו
+    const rate = {};
+    for (const g of d.games.slice().reverse()) { const k = g.src + ':' + g.speed; rate[k] = rate[k] || { first: g.rating, last: g.rating, n: 0 }; rate[k].last = g.rating; rate[k].n++; }
+    const rateHtml = Object.entries(rate).filter(([, r]) => r.last).sort((a, b) => b[1].n - a[1].n).slice(0, 4).map(([k, r]) => {
+      const [src, sp] = k.split(':'), dlt = r.last - r.first;
+      return `<div><b>${r.last}</b><small>${SRC_HE[src]} · ${SPEED_HE[sp] || sp}${dlt ? ` <span class="${dlt > 0 ? 'up' : 'down'}">${dlt > 0 ? '▲' : '▼'}${Math.abs(dlt)}</span>` : ''}</small></div>`;
+    }).join('');
+    const bar = (r) => { const n = r.w + r.d + r.l || 1; return `<div class="wdl"><span class="w" style="width:${(r.w / n) * 100}%"></span><span class="d" style="width:${(r.d / n) * 100}%"></span><span class="l" style="width:${(r.l / n) * 100}%"></span></div>`; };
+    const wdl = (r) => `<small class="muted"><bdi>${r.w}</bdi> נ׳ · <bdi>${r.d}</bdi> ת׳ · <bdi>${r.l}</bdi> ה׳</small>`;
+    const opTable = (c) => {
+      const rows = Object.entries(s.openings[c]).sort((a, b) => b[1].n - a[1].n).slice(0, 6);
+      if (!rows.length) return '<p class="muted small">אין משחקים</p>';
+      return `<div class="op-stats">${rows.map(([name, o]) => { const p = pct(o.pts, o.n); return `
+        <div class="ops-row"><span class="ops-name"${o.en ? ' dir="ltr"' : ''}>${esc(name)}</span><span class="ops-n">${o.n}</span>
+          <span class="ops-bar"><i style="width:${p}%;background:${p >= 55 ? 'var(--good)' : p >= 40 ? 'var(--gold)' : 'var(--bad)'}"></i></span><span class="ops-p">${p}%</span>
+          ${o.id ? `<button class="ops-go" data-go="opguide/${o.id}" title="מדריך">📘</button>` : '<span></span>'}</div>`; }).join('')}</div>`;
+    };
+    const firstHtml = (obj, title) => { const e = Object.entries(obj).sort((a, b) => b[1].n - a[1].n).slice(0, 4); return e.length ? `<div class="first-row"><small>${title}</small>${e.map(([m, o]) => `<span class="chip"><bdi dir="ltr">${esc(m)}</bdi> · ${o.n} משח׳ · ${pct(o.pts, o.n)}%</span>`).join('')}</div>` : ''; };
+    const HOW = { mate: 'מט', resign: 'כניעה', time: 'זמן', abandon: 'עזיבה', draw: 'תיקו', other: 'אחר' };
+    const howHtml = (obj, total) => Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip">${HOW[k]} · ${pct(n, total)}%</span>`).join('') || '<span class="muted small">—</span>';
+    const deepDone = games.filter((g) => deep[g.id]);
+    const deepHtml = () => {
+      if (!deepDone.length) return '<p class="muted small">המנוע בודק כל מהלך ב-10 המשחקים האחרונים (כדקה) ומוצא: אחוז דיוק, כמה טעויות גסות, ובאיזה שלב של המשחק אתם טועים הכי הרבה.</p>';
+      const avg = (f) => deepDone.reduce((a, g) => a + f(deep[g.id]), 0) / deepDone.length;
+      const ph = { open: { n: 0, bad: 0 }, mid: { n: 0, bad: 0 }, end: { n: 0, bad: 0 } };
+      deepDone.forEach((g) => { for (const k in ph) { ph[k].n += deep[g.id].ph[k].n; ph[k].bad += deep[g.id].ph[k].bad; } });
+      const rateOf = (k) => (ph[k].n ? (ph[k].bad / ph[k].n) * 100 : 0);
+      const worst = ['open', 'mid', 'end'].filter((k) => ph[k].n >= 10).sort((a, b) => rateOf(b) - rateOf(a))[0];
+      const PH = { open: ['📖', 'פתיחה', 'opguide/principles'], mid: ['⚔️', 'משחק אמצע', 'puzzles'], end: ['♚', 'סיום', 'learn/endgames'] };
+      return `<section class="stats mine-stats"><div><b>${Math.round(avg((x) => x.acc || 0))}%</b><small>דיוק ממוצע</small></div><div><b>${avg((x) => x.blunders).toFixed(1)}</b><small>טעויות חמורות למשחק</small></div><div><b>${avg((x) => x.mistakes).toFixed(1)}</b><small>טעויות למשחק</small></div></section>
+        <div class="phase-bars">${['open', 'mid', 'end'].map((k) => `<div class="ph-row"><span>${PH[k][0]} ${PH[k][1]}</span><span class="ops-bar"><i style="width:${Math.min(100, rateOf(k) * 4)}%;background:var(--bad)"></i></span><small>${rateOf(k).toFixed(1)}% מהמהלכים טעויות</small></div>`).join('')}</div>
+        ${worst ? `<p>הכי הרבה טעויות קורות לכם ב<b>${PH[worst][1]}</b>. <button class="btn small" data-go="${PH[worst][2]}">לתרגל ${PH[worst][1]} ←</button></p>` : ''}
+        <p class="muted small">נותחו ${deepDone.length} משחקים.</p>`;
+    };
+    const gameRow = (g) => {
+      const dt = new Date(g.date), dd = isNaN(dt) ? '' : dt.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+      const dp = deep[g.id];
+      return `<div class="mg-row res-${g.res}"><span class="mg-res">${g.res === 'w' ? '✓' : g.res === 'd' ? '½' : '✗'}</span>
+        <span class="mg-main"><strong>${g.color === 'w' ? '⚪' : '⚫'} <bdi dir="ltr">${esc(g.opp)}</bdi> <small class="muted">(${g.oppRating || '?'})</small></strong>
+        <small class="muted">${SPEED_HE[g.speed] || g.speed} · ${SRC_HE[g.src]} · ${dd} · ${Math.ceil(g.moves.length / 2)} מהלכים${dp ? ` · דיוק ${dp.acc}%` : ''}</small></span>
+        <button class="btn small" data-an="${esc(g.id)}">📊 ניתוח</button><a class="mg-link" href="${esc(g.url)}" target="_blank" rel="noopener" title="פתיחה באתר">↗</a></div>`;
+    };
+    shell({ back: 'profile', title: 'הסגנון שלי', action: '<button class="icon-btn" id="mRefresh" aria-label="רענון">🔄</button>' }, `<div class="mine">
+      <div class="mine-acc">${d.accounts.cc ? `<span class="chip"><bdi dir="ltr">${esc(d.accounts.cc)}</bdi> ב-chess.com</span>` : ''}${d.accounts.li ? `<span class="chip"><bdi dir="ltr">${esc(d.accounts.li)}</bdi> ב-lichess</span>` : ''}<button class="btn small" id="mEdit">✏️ שינוי</button></div>
+      <div class="chips wrap">${chip('src', 'all', 'כל האתרים')}${srcs.length > 1 ? srcs.map((x) => chip('src', x, SRC_HE[x])).join('') : ''}${chip('speed', 'all', 'כל הקצבים')}${speeds.map((x) => chip('speed', x, SPEED_HE[x])).join('')}</div>
+      ${!s.n ? '<p class="lead">אין משחקים בסינון הזה.</p>' : `
+      <section class="stats mine-stats">${rateHtml}<div><b>${s.n}</b><small>משחקים שנבדקו</small></div><div><b>${pct(s.res.w + s.res.d / 2, s.n)}%</b><small>ניקוד</small></div></section>
+      <section class="og-sec"><h2>📊 תוצאות</h2>${bar(s.res)}${wdl(s.res)}
+        <div class="color-split"><div><small>⚪ בלבן</small>${bar(s.byColor.w)}${wdl(s.byColor.w)}</div><div><small>⚫ בשחור</small>${bar(s.byColor.b)}${wdl(s.byColor.b)}</div></div></section>
+      <section class="og-sec style-card"><h2>🎭 הסגנון שלכם: ${st.label}</h2><p>${st.text}</p>
+        <div class="traits">${st.traits.map(([i, n, v]) => `<div class="ph-row"><span>${i} ${n}</span><span class="ops-bar"><i style="width:${v}%"></i></span><small>${v}</small></div>`).join('')}</div>
+        <div class="mini-facts"><span>🏰 הצרחה ב-${pct(s.castled, s.n)}% מהמשחקים${s.castled ? ` (בממוצע במהלך ${(s.castleMove / s.castled).toFixed(0)}, ${pct(s.long, s.castled)}% ארוכה)` : ''}</span>
+          <span>⚔️ ${(s.n ? s.caps / s.n : 0).toFixed(1)} אכילות ו-${(s.n ? s.checks / s.n : 0).toFixed(1)} שחים למשחק</span><span>📏 משחק ממוצע: ${(s.n ? s.len / s.n : 0).toFixed(0)} מהלכים</span>
+          ${s.oppCastle ? `<span>↔️ הצרחות לצדדים מנוגדים: ${pct(s.oppCastle, s.castled)}%</span>` : ''}</div></section>
+      <section class="og-sec"><h2>💡 מה כדאי לשפר</h2><div class="tips">${tipsOf(s).map(([i, t, go, lbl]) => `<div class="tip"><span>${i}</span><div><p>${t}</p>${go ? `<button class="btn small" data-go="${go}">${lbl} ←</button>` : ''}</div></div>`).join('')}</div></section>
+      <section class="og-sec"><h2>♟ הפתיחות שלכם</h2><h3>⚪ בלבן</h3>${opTable('w')}${firstHtml(s.first.w, 'מהלך ראשון:')}<h3>⚫ בשחור</h3>${opTable('b')}${firstHtml(s.first.vsE4, 'נגד <bdi dir="ltr">1.e4</bdi>:')}${firstHtml(s.first.vsD4, 'נגד <bdi dir="ltr">1.d4</bdi>:')}</section>
+      <section class="og-sec"><h2>🏁 איך המשחקים נגמרים</h2><p><b>ניצחונות:</b> ${howHtml(s.howW, s.res.w)}</p><p><b>הפסדים:</b> ${howHtml(s.howL, s.res.l)}</p></section>
+      <section class="og-sec" id="deepSec"><h2>🔬 ניתוח עומק במנוע</h2><div id="deepBody">${deepHtml()}</div>
+        <div class="deep-prog" id="deepProg" hidden><span></span></div><button class="btn primary block" id="deepGo">${deepDone.length ? '🔬 לנתח עוד משחקים' : '🔬 לנתח את 10 המשחקים האחרונים'}</button></section>
+      <section class="og-sec"><h2>📜 משחקים אחרונים</h2><p class="muted small">"📊 ניתוח" פותח את המשחק בלוח הניתוח: ציון לכל מהלך, אחוז דיוק, ואיפה טעיתם.</p><div class="mg-list">${games.slice(0, 40).map(gameRow).join('')}</div></section>`}
+      <p class="muted small center">עודכן: ${d.fetched ? new Date(d.fetched).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '—'} · עד 80 משחקים אחרונים מכל אתר</p></div>`);
+    cleanup = () => { if (deepRun) deepRun.cancel(); deepRun = null; };
+    $$('[data-mf]').forEach((b) => b.addEventListener('click', () => { const [k, v] = b.dataset.mf.split(':'); mineFilter[k] = v; mine(); }));
+    $('#mEdit').onclick = () => { mine.editing = true; mine(); };
+    $('#mRefresh').onclick = async () => {
+      const b = $('#mRefresh'); b.disabled = true; b.classList.add('spin');
+      const errs = await mineRefresh(d);
+      if (location.hash !== '#mine') return;
+      if (errs.length) toast(errs.join(' · '), 'bad'); else toast('המשחקים עודכנו ✓');
+      mine();
+    };
+    $$('[data-an]').forEach((b) => b.addEventListener('click', () => { const g = d.games.find((x) => x.id === b.dataset.an); if (g) openAnalysis(g); }));
+    if ($('#deepGo')) $('#deepGo').onclick = async () => {
+      const b = $('#deepGo'), prog = $('#deepProg');
+      if (deepRun) { deepRun.cancel(); deepRun = null; b.textContent = '🔬 להמשיך בניתוח'; prog.hidden = true; return; }
+      const left = games.filter((g) => !deep[g.id] && g.moves.length >= 10);
+      if (!left.length) { toast('כל המשחקים בסינון הזה כבר נותחו ✓'); return; }
+      b.textContent = '⏹ עצירה'; prog.hidden = false;
+      await deepAnalyze(games, (p) => { prog.firstElementChild.style.width = Math.round(p * 100) + '%'; });
+      if (location.hash === '#mine') mine();
+    };
+  }
+
   function profile() {
     const r = rankInfo(), cnt = (o) => Object.keys(o).length;
     const g = progress.games, total = g.w + g.d + g.l;
@@ -1785,12 +2108,13 @@
         <div class="setting-row col"><span><strong>מצב תצוגה</strong></span><div class="segmented small">${[['auto', 'אוטומטי'], ['light', 'בהיר'], ['dark', 'כהה']].map(([k, n]) => `<button class="${settings.theme === k ? 'on' : ''}" data-theme-m="${k}">${n}</button>`).join('')}</div></div>
       </section>
       <section class="settings">
+        <button class="link-row" data-go="mine">🌐 המשחקים שלי ב-chess.com וב-lichess – ניתוח סגנון</button>
         <button class="link-row" data-go="level">${progress.level ? LEVEL_META[progress.level].icon : '📶'} הרמה שלי: <b>${progress.level ? LEVELS[progress.level] : 'לא נבחרה'}</b> – שינוי</button>
         <button class="link-row" data-go="guide">📖 מדריך לאפליקציה</button>
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 5.4 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 5.5 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));
@@ -1812,6 +2136,7 @@
       ${sec('🧩', 'חידות', '<p>בכל חידה יש מהלך מנצח. כשתמצאו אותו, היריב יגיב (אם צריך) ותמשיכו עד הסוף. אחרי הפתרון מופיע הסבר: <b>למה זה עובד</b>.</p><p>חידה שנפתרת בניסיון הראשון בלי רמזים מסומנת ב-✓. כל יום יש <b>חידת יום</b> עם בונוס.</p><p><b>🔥 רצף חידות:</b> חידות ברצף, מהקלות לקשות. טעות אחת – והרצף נגמר. נסו לשבור את השיא שלכם!</p>')}
       ${sec('♛', 'משחק – נגד המחשב או נגד חבר', '<p><b>נגד המחשב:</b> בוחרים צבע ורמה (1 עד 6, מ"מתחיל" ועד "אלוף"). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח.</p><p><b>איך מתחילים:</b> אפשר להתחיל מהעמדה הרגילה, ממהלך ראשון לבחירה (1.e4, 1.d4, 1.c4…) או מכל פתיחה וכל וריאנט שבאפליקציה – המשחק מתחיל אחרי מהלכי הפתיחה.</p><p><b>פרי-מוב:</b> בזמן שהמחשב חושב אפשר כבר להזיז את הכלי שלכם – המהלך מסומן באדום ומבוצע מיד אחרי מהלך המחשב (אם הוא עדיין חוקי). לחיצה על משבצת ריקה מבטלת.</p><p><b>🧑‍🏫 מאמן אישי:</b> (אפשר לכבות במסך המשחק) כל מהלך שלכם נבדק. אם הוא טעות גסה – משאיר כלי בלי הגנה או מאפשר מט – המאמן עוצר, מסביר מה היריב יכול לעשות ומאפשר לחשוב שוב.</p><p><b>📖 שם הפתיחה:</b> בזמן משחק ובלוח הניתוח הכותרת מראה באיזו פתיחה אתם נמצאים, וכשהמחשב יוצא מהספר מופיעה תזכורת לעקרונות.</p><p><b>נגד חבר:</b> שני שחקנים על אותו מכשיר. אפשר להפעיל סיבוב אוטומטי – הלוח מסתובב אחרי כל מהלך לשחקן שתורו. יש כפתור להצעת תיקו.</p><p><b>שעון:</b> אפשר לשחק בלי שעון או עם זמן – "5 דק׳" = 5 דקות לכל שחקן; "3+2" = 3 דקות ועוד 2 שניות על כל מהלך. מי שהזמן שלו נגמר – מפסיד.</p><p><b>ניווט:</b> הכפתורים ⏮ ◀ ▶ ⏭ (או החצים במקלדת) מראים עמדות קודמות. לחיצה על מהלך ברשימה קופצת אליו.</p><p>המשחק נשמר אוטומטית. בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
       ${sec('🔍', 'לוח ניתוח', '<p>לוח חופשי שבו מזיזים את שני הצדדים. <b>מנוע הניתוח</b> מראה בפס שמעל הלוח מי עדיף (מספר חיובי = הלבן עדיף, שלילי = השחור; #3 = מט בשלושה מהלכים), ומצייר חץ למהלך הטוב ביותר.</p><p>אפשר לטעון עמדה (FEN) או משחק שלם (PGN) – למשל משחק שהעתקתם מאתר אחר – ולהעתיק אותם החוצה. ומכל עמדה בלוח אפשר להתחיל משחק נגד המחשב.</p><p><b>📊 ניתוח משחק:</b> בסוף כל משחק (או בכפתור "ניתוח") המחשב בודק כל מהלך ונותן לו ציון: 📖 תורת פתיחות, ★ הטוב ביותר, ✓ טוב, ?! אי-דיוק, ? טעות, ?? טעות חמורה. רואים <b>אחוז דיוק</b> לכל צד, <b>גרף</b> של מי עדיף לאורך המשחק (לחיצה על הגרף קופצת לרגע הזה), ובכל טעות: <span style="color:#2f9e57">חץ ירוק</span> = מה היה עדיף, <span style="color:#d93b30">חץ אדום</span> = התשובה של היריב. "הטעות הבאה" קופץ ישר לרגעים החשובים.</p>')}
+      ${sec('🌐', 'הסגנון שלי – chess.com ו-lichess', '<p>בפרופיל (או בבית) מחברים שם משתמש ב-chess.com ו/או ב-lichess – בלי סיסמה, רק משחקים ציבוריים. האפליקציה מורידה עד 80 משחקים אחרונים מכל אתר ומראה: דירוג, תוצאות בלבן ובשחור, <b>הסגנון שלכם</b> (תוקפנות, סבלנות, בטיחות המלך, ניהול זמן), <b>הפתיחות</b> שלכם עם אחוזי הצלחה, איך המשחקים נגמרים, ו<b>מה כדאי לשפר</b> – עם קישור לתרגול המתאים.</p><p><b>🔬 ניתוח עומק:</b> המנוע בודק כל מהלך ב-10 משחקים ומראה אחוז דיוק, טעויות למשחק ובאיזה שלב (פתיחה, אמצע, סיום) אתם טועים הכי הרבה. ובכל משחק ברשימה – "📊 ניתוח" פותח אותו בלוח הניתוח עם ציון לכל מהלך.</p>')}
       ${sec('🏆', 'נקודות, דרגות ורצף', '<p>מקבלים נקודות ניסיון (XP): שיעור 20, כוכב בפתיחה 10, סיום 30, חידה 10, חידת היום 25, ניצחון 15 כפול הרמה.</p><p>הדרגות: ' + RANKS.map((r) => r[1]).join(' ← ') + '.</p><p>🔥 הרצף סופר כמה ימים ברציפות צברתם נקודות.</p>')}
       ${sec('📱', 'התקנה בטלפון', '<p><b>אנדרואיד (Chrome):</b> תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה".</p><p><b>אייפון (Safari):</b> כפתור השיתוף ← "הוסף למסך הבית".</p><p>אחרי ההתקנה האפליקציה נפתחת במסך מלא ועובדת גם בלי אינטרנט.</p>')}
       ${sec('⚙️', 'הגדרות ופרטיות', '<p>בפרופיל אפשר לכבות צלילים, לשנות צבעי לוח ולעבור למצב כהה.</p><p>כל ההתקדמות נשמרת רק במכשיר שלכם – אין הרשמה ואין שליחת מידע.</p>')}

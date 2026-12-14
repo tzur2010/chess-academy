@@ -1790,7 +1790,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 5.3 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 5.4 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));

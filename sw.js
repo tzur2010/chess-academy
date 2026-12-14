@@ -1,5 +1,5 @@
 // עבודה גם בלי אינטרנט: שמירת קבצי האפליקציה במטמון
-const CACHE = 'chess-academy-v12';
+const CACHE = 'chess-academy-v13';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.json', 'icon.svg',
   'js/chess.js', 'js/engine.js', 'js/engine-worker.js', 'js/data.js', 'js/guides.js', 'js/lessons.js', 'js/sound.js', 'js/board.js', 'js/app.js'];
 

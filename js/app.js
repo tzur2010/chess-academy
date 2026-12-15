@@ -1867,11 +1867,12 @@
     const s = { n: games.length, res: { w: 0, d: 0, l: 0 }, byColor: { w: { w: 0, d: 0, l: 0 }, b: { w: 0, d: 0, l: 0 } }, howW: {}, howL: {},
       castled: 0, castleMove: 0, long: 0, oppCastle: 0, checks: 0, caps: 0, myMoves: 0, earlyQ: 0, len: 0, shortDec: 0, dec: 0, shortLoss: 0,
       openings: { w: {}, b: {} }, first: { w: {}, vsE4: {}, vsD4: {} },
-      vs: { up: { n: 0, pts: 0 }, eq: { n: 0, pts: 0 }, down: { n: 0, pts: 0 } }, hours: { morning: { n: 0, pts: 0 }, noon: { n: 0, pts: 0 }, evening: { n: 0, pts: 0 }, night: { n: 0, pts: 0 } } };
+      longG: { n: 0, pts: 0 }, vs: { up: { n: 0, pts: 0 }, eq: { n: 0, pts: 0 }, down: { n: 0, pts: 0 } }, hours: { morning: { n: 0, pts: 0 }, noon: { n: 0, pts: 0 }, evening: { n: 0, pts: 0 }, night: { n: 0, pts: 0 } } };
     for (const g of games) {
       s.res[g.res]++; s.byColor[g.color][g.res]++;
       const pts = g.res === 'w' ? 1 : g.res === 'd' ? 0.5 : 0;
       if (g.rating && g.oppRating) { const df = g.oppRating - g.rating, k = df > 50 ? 'up' : df < -50 ? 'down' : 'eq'; s.vs[k].n++; s.vs[k].pts += pts; }
+      if (g.moves.length >= 80) { s.longG.n++; s.longG.pts += pts; }
       const hr = new Date(g.date).getHours();
       if (!isNaN(hr)) { const k = hr < 6 ? 'night' : hr < 12 ? 'morning' : hr < 18 ? 'noon' : 'evening'; s.hours[k].n++; s.hours[k].pts += pts; }
       if (g.res === 'w') s.howW[g.how] = (s.howW[g.how] || 0) + 1;
@@ -1896,8 +1897,9 @@
       const ch = new Chess();
       for (const m of mv.slice(0, 30)) if (!ch.move(m)) break;
       const ours = openingNameOf(ch);
-      const key = ours ? ours.name.split(' – ')[0] : (g.opening || '').split(':')[0] || 'אחר';
+      const key0 = ours ? ours.name.split(' – ')[0] : (g.opening || '').split(':')[0].replace(/\s+with\s+.*$/i, '').replace(/\s+\S+\s+(Variation|Line|System)$/i, '').trim() || 'אחר';
       const mineSide = ours && OPENINGS.find((x) => x.id === ours.id).side === g.color;
+      const key = ours && !mineSide ? 'נגד ' + key0 : key0;
       const o = s.openings[g.color][key] = s.openings[g.color][key] || { n: 0, pts: 0, id: mineSide ? ours.id : null, en: !ours };
       o.n++; o.pts += g.res === 'w' ? 1 : g.res === 'd' ? 0.5 : 0;
       const bump = (obj, k) => { if (!k) return; obj[k] = obj[k] || { n: 0, pts: 0 }; obj[k].n++; obj[k].pts += g.res === 'w' ? 1 : g.res === 'd' ? 0.5 : 0; };
@@ -1961,7 +1963,7 @@
     return m <= 26 ? 'end' : 'mid';
   }
   function deepAnalyze(games, onProgress) {
-    const store = deepLoad(), todo = games.filter((g) => !(store[g.id] && store[g.id].pz) && g.moves.length >= 10).slice(0, 10);
+    const store = deepLoad(), todo = games.filter((g) => !(store[g.id] && store[g.id].v === 2) && g.moves.length >= 10).slice(0, 10);
     let w;
     try { w = new Worker('js/engine-worker.js' + VQ); } catch (e) { return Promise.resolve(store); }
     const ask = (fen) => new Promise((res) => { w.onmessage = (e) => res(e.data.result); w.postMessage({ id: 1, fen, opts: { depth: 64, timeMs: 70 } }); });
@@ -2006,7 +2008,16 @@
           if (c === 'mistake' || c === 'blunder') { ph[phase[i]].bad++; if (firstBad === null) firstBad = i; }
           if (c === 'blunder') blunders++; if (c === 'mistake') mistakes++;
         });
-        store[g.id] = { acc: gr.acc[g.color], blunders, mistakes, ph, firstBad, pz: pz.slice(0, 3) };
+        // נתונים לדוח: סוגי טעויות, יתרון מקסימלי/חיסרון מקסימלי, מצב אחרי הפתיחה
+        const clampE = (x) => Math.max(-1500, Math.min(1500, pov(x)));
+        let maxE = -9999, minE = 9999, tac = 0, hang = 0;
+        for (let i = 12; i < ev.length; i++) { maxE = Math.max(maxE, clampE(ev[i])); minE = Math.min(minE, clampE(ev[i])); }
+        gr.cls.forEach((c, i) => {
+          if (!mine(i) || (c !== 'blunder' && c !== 'mistake')) return;
+          if (best[i] && /[x+#]/.test(best[i].san)) tac++;           // היה מהלך טקטי (אכילה/שח) – ופספסתם
+          if (best[i + 1] && best[i + 1].san.includes('x')) hang++;  // אחרי המהלך שלכם היריב יכול לאכול
+        });
+        store[g.id] = { v: 2, acc: gr.acc[g.color], blunders, mistakes, ph, firstBad, pz: pz.slice(0, 3), maxE, minE, ev20: clampE(ev[Math.min(20, ev.length - 1)]), tac, hang };
         try { localStorage.setItem(DKEY, JSON.stringify(store)); } catch (e) { /* מלא */ }
       }
       w.terminate(); deepRun = null;
@@ -2050,6 +2061,148 @@
   function openAnalysis(g) {
     localStorage.setItem(AKEY, JSON.stringify({ startFen: Chess.START_FEN, moves: g.moves, orient: g.color, engine: true, autoReview: true }));
     location.hash = 'analysis';
+  }
+
+  // ---- הדוח המלא: כרטיס שחקן, חוזקות, חולשות ותוכנית אימון ----
+  function reportOf(s, games, deep, chartPts) {
+    const S = [], Wk = [];
+    const add = (arr, w, icon, title, text, go, label) => arr.push({ w, icon, title, text, go, label });
+    const P = (x) => Math.round(x * 100);
+    const clamp = (x) => Math.max(5, Math.min(100, Math.round(x)));
+    const sc = (o) => (o && o.n ? o.pts / o.n : null);
+    const n = s.n, L = s.res.l, Wn = s.res.w;
+
+    // ---------- תוצאות לפי צבע ----------
+    const cw = s.byColor.w, cb = s.byColor.b, nw = cw.w + cw.d + cw.l, nb = cb.w + cb.d + cb.l;
+    const sw = nw ? (cw.w + cw.d / 2) / nw : null, sb = nb ? (cb.w + cb.d / 2) / nb : null;
+    if (nw >= 5 && nb >= 5) {
+      if (sw - sb >= 0.12) { add(S, 3, '⚪', 'חזקים עם לבן', `${P(sw)}% בלבן לעומת ${P(sb)}% בשחור.`); add(Wk, 4, '⚫', 'חלשים יותר עם שחור', `רק ${P(sb)}% בשחור (${nb} משחקים). חסרה הגנה קבועה שאתם מכירים לעומק.`, 'learn/openings', 'הגנות לשחור'); }
+      else if (sb - sw >= 0.12) { add(S, 3, '⚫', 'חזקים עם שחור', `${P(sb)}% בשחור – אתם יודעים להגיב ולהגן.`); add(Wk, 4, '⚪', 'לא מנצלים את הלבן', `רק ${P(sw)}% בלבן לעומת ${P(sb)}% בשחור, למרות שהלבן מתחיל.`, 'learn/openings', 'פתיחות ללבן'); }
+      else if (Math.min(sw, sb) >= 0.55) add(S, 2, '⚖️', 'יציבים בשני הצבעים', `${P(sw)}% בלבן ו-${P(sb)}% בשחור.`);
+    }
+
+    // ---------- פתיחות ----------
+    for (const c of ['w', 'b']) {
+      const ent = Object.entries(s.openings[c]).filter(([, o]) => o.n >= 4);
+      const best = ent.slice().sort((a, b) => b[1].pts / b[1].n - a[1].pts / a[1].n)[0];
+      const worst = ent.slice().sort((a, b) => a[1].pts / a[1].n - b[1].pts / b[1].n)[0];
+      const side = c === 'w' ? 'בלבן' : 'בשחור';
+      if (best && best[1].pts / best[1].n >= 0.6) add(S, 3 + best[1].n / 10, '📗', `הנשק שלכם ${side}: ${best[0]}`, `${P(best[1].pts / best[1].n)}% ב-${best[1].n} משחקים. תמשיכו לשחק אותה ולהעמיק בה.`, best[1].id ? 'opguide/' + best[1].id : null, '📘 להעמיק');
+      if (worst && worst !== best && worst[1].pts / worst[1].n < 0.45) add(Wk, 3 + worst[1].n / 10, '📕', `${side}, ${worst[0]}: לא הולך לכם`, `רק ${P(worst[1].pts / worst[1].n)}% ב-${worst[1].n} משחקים. למדו את הרעיונות שלה – או החליפו לפתיחה אחרת.`, worst[1].id ? 'opguide/' + worst[1].id : 'learn/openings', worst[1].id ? '📘 המדריך לפתיחה' : 'ללמוד פתיחות');
+    }
+
+    // ---------- חוזק היריב ----------
+    const up = sc(s.vs.up), down = sc(s.vs.down);
+    if (s.vs.up.n >= 5 && up >= 0.45) add(S, 4, '🦁', 'לא נבהלים מחזקים', `${P(up)}% מול יריבים חזקים מכם (${s.vs.up.n} משחקים). הדירוג שלכם עוד יעלה.`);
+    if (s.vs.up.n >= 5 && up < 0.25) add(Wk, 2, '🧗', 'קשה מול יריבים חזקים', `${P(up)}% מול יריבים חזקים מכם. נתחו את ההפסדים האלה – שם הלמידה הכי גדולה.`);
+    if (s.vs.down.n >= 5 && down >= 0.8) add(S, 3, '🎯', 'מנצחים את מי שצריך', `${P(down)}% מול יריבים חלשים מכם – יציבות של שחקן טוב.`);
+    if (s.vs.down.n >= 5 && down < 0.6) add(Wk, 4, '🎯', 'מאבדים נקודות מול חלשים', `רק ${P(down)}% מול יריבים חלשים מכם. בדרך כלל אלה טעויות של חוסר ריכוז.`, 'rush', '🔥 רצף חידות');
+
+    // ---------- איך המשחקים נגמרים ----------
+    const lt = (s.howL.time || 0) / (L || 1), lm = (s.howL.mate || 0) / (L || 1), wm = (s.howW.mate || 0) / (Wn || 1), wt = (s.howW.time || 0) / (Wn || 1);
+    if (L >= 4 && lt >= 0.25) add(Wk, 5, '⏱️', 'מפסידים בזמן', `${P(lt)}% מההפסדים הם בזמן. החליטו מהר יותר במהלכים פשוטים, או שחקו בקצב איטי יותר.`);
+    else if (n >= 10 && L >= 3 && lt <= 0.08) add(S, 2, '⏱️', 'ניהול שעון טוב', 'כמעט אף פעם לא מפסידים בזמן.');
+    if (Wn >= 4 && wt >= 0.3) add(S, 2, '⚡', 'לוחצים על השעון', `${P(wt)}% מהניצחונות הם בזמן – אתם משחקים מהר ובביטחון.`);
+    if (L >= 4 && lm >= 0.3) add(Wk, 4, '👑', 'המלך שלכם בסכנה', `${P(lm)}% מההפסדים הם במט. שימו לב לבטיחות המלך ולאיומי מט.`, 'rush', '🔥 תרגול דפוסי מט');
+    if (Wn >= 4 && wm >= 0.3) add(S, 3, '⚔️', 'יודעים לסיים בהתקפה', `${P(wm)}% מהניצחונות הם במט – יש לכם עין להתקפה על המלך.`);
+
+    // ---------- אורך המשחק ----------
+    const lg = sc(s.longG), sl = s.shortLoss / (L || 1);
+    if (s.longG.n >= 5 && lg >= 0.6) add(S, 3, '🧱', 'חזקים במשחקים ארוכים', `${P(lg)}% במשחקים של 40 מהלכים ומעלה – סבלנות וסיומים טובים.`);
+    if (s.longG.n >= 5 && lg < 0.4) add(Wk, 3, '♚', 'משחקים ארוכים בורחים לכם', `רק ${P(lg)}% במשחקים של 40 מהלכים ומעלה. כדאי לחזק סיומים.`, 'learn/endgames', 'לתרגל סיומים');
+    if (L >= 5 && sl >= 0.4) add(Wk, 4, '💥', 'קריסות מוקדמות', `${P(sl)}% מההפסדים נגמרים עד מהלך 25 – בדרך כלל טעות טקטית מוקדמת.`, 'puzzles', 'חידות טקטיות');
+
+    // ---------- הרגלים בפתיחה ----------
+    const cp = n ? s.castled / n : 0;
+    if (cp >= 0.85 && s.castled && s.castleMove / s.castled <= 10) add(S, 2, '🏰', 'מלך בטוח ומוקדם', `מצריחים ב-${P(cp)}% מהמשחקים, בממוצע במהלך ${(s.castleMove / s.castled).toFixed(0)}.`);
+    if (cp < 0.65) add(Wk, 3, '🏰', 'המלך נשאר באמצע', `מצריחים רק ב-${P(cp)}% מהמשחקים. מלך במרכז הוא מטרה.`, 'opguide/principles', 'עקרונות הפתיחה');
+    if (n && s.earlyQ / n > 0.3) add(Wk, 2, '👸', 'מלכה מוקדמת מדי', `ב-${P(s.earlyQ / n)}% מהמשחקים המלכה יוצאת ב-6 המהלכים הראשונים, והיריב מרוויח זמן כשהוא רודף אחריה.`, 'opguide/principles', 'עקרונות הפתיחה');
+
+    // ---------- מגמה ושעות ----------
+    if (chartPts.length >= 8) {
+      const d = chartPts[chartPts.length - 1].r - chartPts[0].r;
+      if (d >= 40) add(S, 3, '📈', 'במגמת עלייה', `הדירוג עלה ב-${d} נקודות בתקופה הזו.`);
+      else if (d <= -40) add(Wk, 2, '📉', 'הדירוג יורד', `ירידה של ${-d} נקודות. הפסקה קצרה ותרגול ממוקד יעזרו.`);
+    }
+    const HR = { morning: 'בבוקר', noon: 'בצהריים', evening: 'בערב', night: 'בלילה' };
+    const hrs = Object.entries(s.hours).filter(([, h]) => h.n >= 5).map(([k, h]) => [k, h.pts / h.n]).sort((a, b) => a[1] - b[1]);
+    if (hrs.length >= 2 && hrs[hrs.length - 1][1] - hrs[0][1] >= 0.2) {
+      add(S, 1, '🕐', `במיטבכם ${HR[hrs[hrs.length - 1][0]]}`, `${P(hrs[hrs.length - 1][1])}% ${HR[hrs[hrs.length - 1][0]]}.`);
+      add(Wk, 2, '🕐', `${HR[hrs[0][0]]} פחות הולך`, `${P(hrs[0][1])}% ${HR[hrs[0][0]]}, לעומת ${P(hrs[hrs.length - 1][1])}% ${HR[hrs[hrs.length - 1][0]]}. שחקו משחקים בדירוג פחות בשעות האלה.`);
+    }
+
+    // ---------- ניתוח המנוע ----------
+    const dd = games.map((g) => [g, deep[g.id]]).filter(([, x]) => x && x.v === 2), dn = dd.length;
+    let e20 = null, conv = null, save = null, tacN = null, rate = () => null, bl = null, acc = null, winN = 0, loseN = 0;
+    if (dn) {
+      const avg = (f) => dd.reduce((a, [, x]) => a + f(x), 0) / dn;
+      acc = avg((x) => x.acc || 0); bl = avg((x) => x.blunders);
+      const tac = avg((x) => x.tac), hang = avg((x) => x.hang); tacN = tac + hang;
+      e20 = avg((x) => Math.max(-400, Math.min(400, x.ev20)));
+      const ph = { open: { n: 0, bad: 0 }, mid: { n: 0, bad: 0 }, end: { n: 0, bad: 0 } };
+      dd.forEach(([, x]) => { for (const k in ph) { ph[k].n += x.ph[k].n; ph[k].bad += x.ph[k].bad; } });
+      rate = (k) => (ph[k].n >= 8 ? (ph[k].bad / ph[k].n) * 100 : null);
+      const winPos = dd.filter(([, x]) => x.maxE >= 300), losePos = dd.filter(([, x]) => x.minE > -9000 && x.minE <= -300);
+      winN = winPos.length; loseN = losePos.length;
+      if (winN) conv = winPos.filter(([g]) => g.res === 'w').length / winN;
+      if (loseN) save = losePos.filter(([g]) => g.res !== 'l').length / loseN;
+      if (acc >= 85) add(S, 5, '🎯', 'דיוק גבוה', `${Math.round(acc)}% דיוק ממוצע ב-${dn} המשחקים שהמנוע בדק.`);
+      else if (acc < 70) add(Wk, 5, '🎯', 'הרבה מהלכים לא מדויקים', `${Math.round(acc)}% דיוק ממוצע. לפני כל מהלך: מה היריב רוצה? איזה כלי שלי לא מוגן?`, 'mypz', '🧩 חידות מהטעויות');
+      if (bl <= 0.3) add(S, 4, '🛡️', 'כמעט בלי טעויות גסות', `רק ${bl.toFixed(1)} טעויות חמורות למשחק בממוצע.`);
+      else if (bl >= 1) add(Wk, 6, '💣', 'טעויות גסות', `${bl.toFixed(1)} טעויות חמורות בכל משחק בממוצע – זה המקום הכי מהיר להשתפר.`, 'mypz', '🧩 חידות מהטעויות');
+      if (hang >= 0.5) add(Wk, 5, '🫥', 'משאירים כלים בלי הגנה', `בממוצע ${hang.toFixed(1)} פעמים במשחק, אחרי המהלך שלכם היריב יכול לאכול משהו. בדקו כל כלי לפני שמזיזים.`, 'mypz', '🧩 חידות מהטעויות');
+      if (tac >= 0.5) add(Wk, 4, '🔍', 'מפספסים טקטיקות', `בממוצע ${tac.toFixed(1)} פעמים במשחק הייתה אכילה או שח חזקים – ולא ראיתם אותם.`, 'rush', '🔥 רצף חידות');
+      if (dn >= 5 && tacN <= 0.3) add(S, 4, '🔍', 'ראייה טקטית טובה', 'כמעט לא מפספסים אכילות ושחים, וכמעט לא משאירים כלים מותקפים.');
+      if (e20 >= 60) add(S, 3, '📖', 'יוצאים טוב מהפתיחה', `אחרי 10 מהלכים אתם בממוצע ביתרון של ${(e20 / 100).toFixed(1)} רגלים.`);
+      else if (e20 <= -60) add(Wk, 4, '📖', 'נכנסים לבעיות בפתיחה', `אחרי 10 מהלכים אתם בממוצע בחיסרון של ${(-e20 / 100).toFixed(1)} רגלים.`, 'opguide/principles', 'עקרונות הפתיחה');
+      if (winN >= 3) {
+        if (conv >= 0.8) add(S, 4, '🏆', 'מממשים יתרון', `מתוך ${winN} משחקים שהייתם בהם ביתרון ברור – ניצחתם ב-${P(conv)}%.`);
+        else if (conv < 0.6) add(Wk, 5, '🏆', 'מפספסים ניצחונות', `הייתם ביתרון ברור ב-${winN} משחקים, אבל ניצחתם רק ב-${P(conv)}% מהם. כשאתם מובילים: פשטו, החליפו כלים, ואל תמהרו.`, 'learn/endgames', 'לתרגל סיומים');
+      }
+      if (loseN >= 3) {
+        if (save >= 0.4) add(S, 3, '🔥', 'לא מוותרים', `ב-${P(save)}% מהמשחקים שהייתם בהם בצרות – הצלתם תיקו או ניצחון.`);
+        else if (save < 0.15) add(Wk, 2, '🏳', 'קשה לחזור מעמדה רעה', 'כשאתם בחיסרון כמעט אף פעם לא מצילים. חפשו סיבוכים ומלכודות במקום לחכות.');
+      }
+      const PH = { open: ['📖', 'פתיחה', 'opguide/principles', 'עקרונות הפתיחה'], mid: ['⚔️', 'משחק האמצע', 'puzzles', 'חידות טקטיות'], end: ['♚', 'סיום', 'learn/endgames', 'לתרגל סיומים'] };
+      const rs = ['open', 'mid', 'end'].map((k) => [k, rate(k)]).filter(([, r]) => r !== null).sort((a, b) => a[1] - b[1]);
+      if (rs.length >= 2 && rs[rs.length - 1][1] - rs[0][1] >= 1) {
+        const [bk, br] = rs[0], [wk, wr] = rs[rs.length - 1];
+        add(S, 2, PH[bk][0], `השלב הכי חזק: ${PH[bk][1]}`, `רק ${br.toFixed(1)}% מהמהלכים שלכם ב${PH[bk][1]} הם טעויות.`);
+        if (wr >= 4) add(Wk, 3, PH[wk][0], `השלב הכי חלש: ${PH[wk][1]}`, `${wr.toFixed(1)}% מהמהלכים שלכם ב${PH[wk][1]} הם טעויות – יותר מכל שלב אחר.`, PH[wk][2], PH[wk][3]);
+        else add(Wk, 1, PH[wk][0], `יחסית, הכי הרבה טעויות ב${PH[wk][1]}`, `${wr.toFixed(1)}% מהמהלכים ב${PH[wk][1]} הם טעויות – לא הרבה, אבל זה השלב עם הכי הרבה מקום לשיפור.`, PH[wk][2], PH[wk][3]);
+      }
+    }
+
+    // ---------- כרטיס שחקן: ציון לכל תחום ----------
+    const areas = [];
+    const area = (icon, name, v, est) => { if (v !== null && !isNaN(v)) areas.push({ icon, name, v: clamp(v), est }); };
+    area('📖', 'פתיחה', dn ? 65 + e20 / 6 - (rate('open') || 0) * 5 : 35 + cp * 50 - (n ? s.earlyQ / n : 0) * 40, !dn);
+    area('🔍', 'טקטיקה', dn ? 100 - tacN * 35 - bl * 10 : 85 - sl * 60 - lm * 30, !dn);
+    area('⚔️', 'משחק אמצע', dn && rate('mid') !== null ? 100 - rate('mid') * 9 : null, false);
+    area('♚', 'סיום', dn && rate('end') !== null ? (100 - rate('end') * 9) * (lg !== null ? 0.6 : 1) + (lg !== null ? lg * 40 : 0) : lg !== null && s.longG.n >= 4 ? lg * 100 : null, !(dn && rate('end') !== null));
+    area('🏆', 'מימוש יתרון', conv !== null && winN >= 2 ? conv * 100 : null, false);
+    area('🛡️', 'הגנה ועמידות', save !== null && loseN >= 2 ? 30 + save * 100 - lm * 30 : L >= 3 ? 75 - lm * 80 : null, !(save !== null && loseN >= 2));
+    area('⏱️', 'ניהול זמן', L >= 3 ? 100 - lt * 200 : null, false);
+
+    S.sort((a, b) => b.w - a.w); Wk.sort((a, b) => b.w - a.w);
+    return { areas, S: S.slice(0, 6), W: Wk.slice(0, 6), dn };
+  }
+  function reportHtml(rp) {
+    const grade = (v) => (v >= 75 ? ['חזק', 'var(--good)', 'g-good'] : v >= 55 ? ['בסדר', 'var(--gold)', 'g-mid'] : ['לחזק', 'var(--bad)', 'g-bad']);
+    const item = (x) => `<div class="rp-item"><span class="rp-ic">${x.icon}</span><div><b>${esc(x.title)}</b><p>${esc(x.text)}</p>${x.go ? `<button class="btn small" data-go="${x.go}">${esc(x.label)} ←</button>` : ''}</div></div>`;
+    const best = rp.areas.slice().sort((a, b) => b.v - a.v), top = best[0], low = best[best.length - 1];
+    const plan = rp.W.filter((x) => x.go).filter((x, i, a) => a.findIndex((y) => y.go === x.go) === i).slice(0, 3);
+    return `<section class="og-sec report" id="report"><h2>📋 הדוח המלא שלכם</h2>
+      ${top && low && top !== low ? `<p class="rp-sum">הצד הכי חזק שלכם: <b>${top.name}</b>. הכי כדאי לעבוד על: <b>${low.name}</b>.${rp.W[0] ? ` הבעיה מספר 1: <b>${esc(rp.W[0].title)}</b>.` : ''}</p>` : ''}
+      <h3>🃏 כרטיס שחקן</h3>
+      <div class="rp-areas">${rp.areas.map((a) => { const [g, c, cls] = grade(a.v); return `<div class="rp-area"><span>${a.icon} ${a.name}</span><span class="ops-bar"><i style="width:${a.v}%;background:${c}"></i></span><b class="${cls}">${g}${a.est ? '<sup title="הערכה בלי מנוע">*</sup>' : ''}</b></div>`; }).join('')}</div>
+      ${rp.dn ? `<p class="muted small">מבוסס על כל המשחקים + ${rp.dn} משחקים שהמנוע בדק מהלך-מהלך.</p>` : `<div class="rp-note">🔬 <span>חלק מהציונים (*) הם הערכה מהתוצאות בלבד. להערכה מדויקת – תנו למנוע לבדוק את המשחקים: דיוק, סוגי טעויות, מימוש יתרון ועוד.</span><button class="btn small primary" id="rpDeep">לנתח עכשיו</button></div>`}
+      <div class="rp-cols">
+        <div class="rp-col good"><h3>💪 חוזקות</h3>${rp.S.map(item).join('') || '<p class="muted small">עוד אין מספיק משחקים כדי לזהות חוזקות.</p>'}</div>
+        <div class="rp-col bad"><h3>⚠️ חולשות</h3>${rp.W.map(item).join('') || '<p class="muted small">לא מצאנו חולשה בולטת – כל הכבוד!</p>'}</div>
+      </div>
+      ${plan.length ? `<h3>🗓️ תוכנית האימון שלכם</h3><ol class="rp-plan">${plan.map((x) => `<li><div><b>${esc(x.title)}</b><small>${esc(x.label)}</small></div><button class="btn small primary" data-go="${x.go}">להתחיל</button></li>`).join('')}</ol>` : ''}
+    </section>`;
   }
 
   // ---- גרף דירוג ----
@@ -2165,6 +2318,7 @@
       </section>` : `<div class="mine-acc"><button class="btn small" id="mEdit">✏️ שינוי משתמש</button></div>`}
       <div class="chips wrap">${chip('src', 'all', 'כל האתרים')}${srcs.length > 1 ? srcs.map((x) => chip('src', x, SRC_HE[x])).join('') : ''}${chip('speed', 'all', 'כל הקצבים')}${speeds.map((x) => chip('speed', x, SPEED_HE[x])).join('')}</div>
       ${!s.n ? '<p class="lead">אין משחקים בסינון הזה.</p>' : `
+      ${reportHtml(reportOf(s, games, deep, chartPts))}
       <section class="stats mine-stats">${rateHtml}</section>
       ${chartPts.length >= 3 ? `<section class="og-sec"><h2>📈 הדירוג שלכם <small class="muted">${SRC_HE[topKey.split(':')[0]]} · ${SPEED_HE[topKey.split(':')[1]] || ''}</small></h2>${ratingChart(chartPts)}</section>` : ''}
       <section class="og-sec"><h2>📊 תוצאות</h2>${bar(s.res)}${wdl(s.res)}
@@ -2176,7 +2330,6 @@
         <div class="mini-facts"><span>🏰 הצרחה ב-${pct(s.castled, s.n)}% מהמשחקים${s.castled ? ` (בממוצע במהלך ${(s.castleMove / s.castled).toFixed(0)}, ${pct(s.long, s.castled)}% ארוכה)` : ''}</span>
           <span>⚔️ ${(s.n ? s.caps / s.n : 0).toFixed(1)} אכילות ו-${(s.n ? s.checks / s.n : 0).toFixed(1)} שחים למשחק</span><span>📏 משחק ממוצע: ${(s.n ? s.len / s.n : 0).toFixed(0)} מהלכים</span>
           ${s.oppCastle ? `<span>↔️ הצרחות לצדדים מנוגדים: ${pct(s.oppCastle, s.castled)}%</span>` : ''}</div></section>
-      <section class="og-sec"><h2>💡 מה כדאי לשפר</h2><div class="tips">${tipsOf(s).map(([i, t, go, lbl]) => `<div class="tip"><span>${i}</span><div><p>${t}</p>${go ? `<button class="btn small" data-go="${go}">${lbl} ←</button>` : ''}</div></div>`).join('')}</div></section>
       <section class="og-sec"><h2>♟ הפתיחות שלכם</h2><h3>⚪ בלבן</h3>${opTable('w')}${firstHtml(s.first.w, 'מהלך ראשון:')}<h3>⚫ בשחור</h3>${opTable('b')}${firstHtml(s.first.vsE4, 'נגד <bdi dir="ltr">1.e4</bdi>:')}${firstHtml(s.first.vsD4, 'נגד <bdi dir="ltr">1.d4</bdi>:')}</section>
       <section class="og-sec"><h2>🏁 איך המשחקים נגמרים</h2><p><b>ניצחונות:</b> ${howHtml(s.howW, s.res.w)}</p><p><b>הפסדים:</b> ${howHtml(s.howL, s.res.l)}</p></section>
       <section class="og-sec" id="deepSec"><h2>🔬 ניתוח עומק במנוע</h2><div id="deepBody">${deepHtml()}</div>
@@ -2187,6 +2340,7 @@
     cleanup = () => { if (deepRun) deepRun.cancel(); deepRun = null; };
     $$('[data-mf]').forEach((b) => b.addEventListener('click', () => { const [k, v] = b.dataset.mf.split(':'); mineFilter[k] = v; mine(); }));
     $('#mEdit').onclick = () => { mine.editing = true; mine(); };
+    if ($('#rpDeep')) $('#rpDeep').onclick = () => { $('#deepSec').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#deepGo').click(); };
     if ($('#mMore')) $('#mMore').onclick = () => { mine.more = true; const y = scrollY; mine(); scrollTo(0, y); };
     $('#mRefresh').onclick = async () => {
       const b = $('#mRefresh'); b.disabled = true; b.classList.add('spin');
@@ -2199,7 +2353,7 @@
     if ($('#deepGo')) $('#deepGo').onclick = async () => {
       const b = $('#deepGo'), prog = $('#deepProg');
       if (deepRun) { deepRun.cancel(); deepRun = null; b.textContent = '🔬 להמשיך בניתוח'; prog.hidden = true; return; }
-      const left = games.filter((g) => !(deep[g.id] && deep[g.id].pz) && g.moves.length >= 10);
+      const left = games.filter((g) => !(deep[g.id] && deep[g.id].v === 2) && g.moves.length >= 10);
       if (!left.length) { toast('כל המשחקים בסינון הזה כבר נותחו ✓'); return; }
       b.textContent = '⏹ עצירה'; prog.hidden = false;
       await deepAnalyze(games, (p) => { prog.firstElementChild.style.width = Math.round(p * 100) + '%'; });
@@ -2242,7 +2396,7 @@
         <button class="link-row" data-go="welcome">👋 להציג שוב את מסך הפתיחה</button>
         <button class="link-row danger" id="reset">🗑️ איפוס כל ההתקדמות</button>
       </section>
-      <p class="muted small center">אקדמיית שחמט · גרסה 6.0 · עובדת גם בלי אינטרנט</p>`);
+      <p class="muted small center">אקדמיית שחמט · גרסה 6.1 · עובדת גם בלי אינטרנט</p>`);
     $$('.switch').forEach((s) => s.addEventListener('change', () => window.Settings.set(s.dataset.k, s.checked)));
     $$('[data-theme-b]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('boardTheme', b.dataset.themeB); profile(); }));
     $$('[data-theme-m]').forEach((b) => b.addEventListener('click', () => { window.Settings.set('theme', b.dataset.themeM); profile(); }));
@@ -2264,7 +2418,7 @@
       ${sec('🧩', 'חידות', '<p>בכל חידה יש מהלך מנצח. כשתמצאו אותו, היריב יגיב (אם צריך) ותמשיכו עד הסוף. אחרי הפתרון מופיע הסבר: <b>למה זה עובד</b>.</p><p>חידה שנפתרת בניסיון הראשון בלי רמזים מסומנת ב-✓. כל יום יש <b>חידת יום</b> עם בונוס.</p><p><b>🔥 רצף חידות:</b> חידות ברצף, מהקלות לקשות. טעות אחת – והרצף נגמר. נסו לשבור את השיא שלכם!</p>')}
       ${sec('♛', 'משחק – נגד המחשב או נגד חבר', '<p><b>נגד המחשב:</b> בוחרים צבע ורמה (1 עד 6, מ"מתחיל" ועד "אלוף"). אפשר לבטל מהלך, לבקש רמז ולסובב את הלוח.</p><p><b>איך מתחילים:</b> אפשר להתחיל מהעמדה הרגילה, ממהלך ראשון לבחירה (1.e4, 1.d4, 1.c4…) או מכל פתיחה וכל וריאנט שבאפליקציה – המשחק מתחיל אחרי מהלכי הפתיחה.</p><p><b>פרי-מוב:</b> בזמן שהמחשב חושב אפשר כבר להזיז את הכלי שלכם – המהלך מסומן באדום ומבוצע מיד אחרי מהלך המחשב (אם הוא עדיין חוקי). לחיצה על משבצת ריקה מבטלת.</p><p><b>🧑‍🏫 מאמן אישי:</b> (אפשר לכבות במסך המשחק) כל מהלך שלכם נבדק. אם הוא טעות גסה – משאיר כלי בלי הגנה או מאפשר מט – המאמן עוצר, מסביר מה היריב יכול לעשות ומאפשר לחשוב שוב.</p><p><b>📖 שם הפתיחה:</b> בזמן משחק ובלוח הניתוח הכותרת מראה באיזו פתיחה אתם נמצאים, וכשהמחשב יוצא מהספר מופיעה תזכורת לעקרונות.</p><p><b>נגד חבר:</b> שני שחקנים על אותו מכשיר. אפשר להפעיל סיבוב אוטומטי – הלוח מסתובב אחרי כל מהלך לשחקן שתורו. יש כפתור להצעת תיקו.</p><p><b>שעון:</b> אפשר לשחק בלי שעון או עם זמן – "5 דק׳" = 5 דקות לכל שחקן; "3+2" = 3 דקות ועוד 2 שניות על כל מהלך. מי שהזמן שלו נגמר – מפסיד.</p><p><b>ניווט:</b> הכפתורים ⏮ ◀ ▶ ⏭ (או החצים במקלדת) מראים עמדות קודמות. לחיצה על מהלך ברשימה קופצת אליו.</p><p>המשחק נשמר אוטומטית. בפסים שמעל ומתחת ללוח רואים את הכלים שנאכלו ומי מוביל בחומר (+3 = יתרון של 3 נקודות).</p>')}
       ${sec('🔍', 'לוח ניתוח', '<p>לוח חופשי שבו מזיזים את שני הצדדים. <b>מנוע הניתוח</b> מראה בפס שמעל הלוח מי עדיף (מספר חיובי = הלבן עדיף, שלילי = השחור; #3 = מט בשלושה מהלכים), ומצייר חץ למהלך הטוב ביותר.</p><p>אפשר לטעון עמדה (FEN) או משחק שלם (PGN) – למשל משחק שהעתקתם מאתר אחר – ולהעתיק אותם החוצה. ומכל עמדה בלוח אפשר להתחיל משחק נגד המחשב.</p><p><b>📊 ניתוח משחק:</b> בסוף כל משחק (או בכפתור "ניתוח") המחשב בודק כל מהלך ונותן לו ציון: 📖 תורת פתיחות, ★ הטוב ביותר, ✓ טוב, ?! אי-דיוק, ? טעות, ?? טעות חמורה. רואים <b>אחוז דיוק</b> לכל צד, <b>גרף</b> של מי עדיף לאורך המשחק (לחיצה על הגרף קופצת לרגע הזה), ובכל טעות: <span style="color:#2f9e57">חץ ירוק</span> = מה היה עדיף, <span style="color:#d93b30">חץ אדום</span> = התשובה של היריב. "הטעות הבאה" קופץ ישר לרגעים החשובים.</p>')}
-      ${sec('🌐', 'הסגנון שלי – chess.com ו-lichess', '<p>בפרופיל (או בבית) מחברים שם משתמש ב-chess.com ו/או ב-lichess – בלי סיסמה, רק משחקים ציבוריים. האפליקציה מורידה עד 80 משחקים אחרונים מכל אתר ומראה: דירוג, תוצאות בלבן ובשחור, <b>הסגנון שלכם</b> (תוקפנות, סבלנות, בטיחות המלך, ניהול זמן), <b>הפתיחות</b> שלכם עם אחוזי הצלחה, איך המשחקים נגמרים, ו<b>מה כדאי לשפר</b> – עם קישור לתרגול המתאים.</p><p><b>🔬 ניתוח עומק:</b> המנוע בודק כל מהלך ב-10 משחקים ומראה אחוז דיוק, טעויות למשחק ובאיזה שלב (פתיחה, אמצע, סיום) אתם טועים הכי הרבה. <b>כל טעות הופכת לחידה</b>: \"🧩 חידות מהטעויות שלכם\" מחזיר אתכם לאותה עמדה בדיוק, והפעם צריך למצוא את המהלך הטוב (גם מהלך טוב אחר מתקבל – המנוע בודק). יש גם גרף דירוג, תוצאות לפי חוזק היריב ולפי שעה ביום. ובכל משחק ברשימה – "📊 ניתוח" פותח אותו בלוח הניתוח עם ציון לכל מהלך.</p>')}
+      ${sec('🌐', 'הסגנון שלי – chess.com ו-lichess', '<p><b>📋 הדוח המלא:</b> במקום אחד – כרטיס שחקן עם ציון לכל תחום (פתיחה, טקטיקה, משחק אמצע, סיום, מימוש יתרון, הגנה, ניהול זמן), רשימת חוזקות וחולשות עם המספרים שמוכיחים אותן, ותוכנית אימון עם כפתור לכל שלב. אחרי ניתוח במנוע הדוח מדויק יותר: הוא יודע אם אתם משאירים כלים בלי הגנה, מפספסים טקטיקות, מממשים יתרון ומצילים עמדות רעות.</p><p>בפרופיל (או בבית) מחברים שם משתמש ב-chess.com ו/או ב-lichess – בלי סיסמה, רק משחקים ציבוריים. האפליקציה מורידה עד 80 משחקים אחרונים מכל אתר ומראה: דירוג, תוצאות בלבן ובשחור, <b>הסגנון שלכם</b> (תוקפנות, סבלנות, בטיחות המלך, ניהול זמן), <b>הפתיחות</b> שלכם עם אחוזי הצלחה, איך המשחקים נגמרים, ו<b>מה כדאי לשפר</b> – עם קישור לתרגול המתאים.</p><p><b>🔬 ניתוח עומק:</b> המנוע בודק כל מהלך ב-10 משחקים ומראה אחוז דיוק, טעויות למשחק ובאיזה שלב (פתיחה, אמצע, סיום) אתם טועים הכי הרבה. <b>כל טעות הופכת לחידה</b>: \"🧩 חידות מהטעויות שלכם\" מחזיר אתכם לאותה עמדה בדיוק, והפעם צריך למצוא את המהלך הטוב (גם מהלך טוב אחר מתקבל – המנוע בודק). יש גם גרף דירוג, תוצאות לפי חוזק היריב ולפי שעה ביום. ובכל משחק ברשימה – "📊 ניתוח" פותח אותו בלוח הניתוח עם ציון לכל מהלך.</p>')}
       ${sec('🏆', 'נקודות, דרגות ורצף', '<p>מקבלים נקודות ניסיון (XP): שיעור 20, כוכב בפתיחה 10, סיום 30, חידה 10, חידת היום 25, ניצחון 15 כפול הרמה.</p><p>הדרגות: ' + RANKS.map((r) => r[1]).join(' ← ') + '.</p><p>🔥 הרצף סופר כמה ימים ברציפות צברתם נקודות.</p>')}
       ${sec('📱', 'התקנה בטלפון', '<p><b>אנדרואיד (Chrome):</b> תפריט ⋮ ← "הוספה למסך הבית" / "התקנת אפליקציה".</p><p><b>אייפון (Safari):</b> כפתור השיתוף ← "הוסף למסך הבית".</p><p>אחרי ההתקנה האפליקציה נפתחת במסך מלא ועובדת גם בלי אינטרנט.</p>')}
       ${sec('⚙️', 'הגדרות ופרטיות', '<p>בפרופיל אפשר לכבות צלילים, לשנות צבעי לוח ולעבור למצב כהה.</p><p>כל ההתקדמות נשמרת רק במכשיר שלכם – אין הרשמה ואין שליחת מידע.</p>')}

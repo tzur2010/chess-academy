@@ -787,3 +787,13 @@ html, body { overflow-x: clip; }
 .ra-why li b { color: var(--text); }
 .ra-why li > span:first-child { flex: none; }
 @media (max-width: 420px) { .ra-head { grid-template-columns: 24px 96px 1fr 46px; } }
+
+/* v6.3 – סגנון יחסי לשחקן טיפוסי */
+.traits.rel .ops-bar { position: relative; overflow: visible; }
+.traits.rel .ops-bar em { position: absolute; top: -3px; bottom: -3px; inset-inline-start: 50%; width: 2px; background: var(--text); opacity: .45; border-radius: 1px; }
+.traits.rel small { font-weight: 700; }
+.st-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.st-facts li { padding: 8px 10px; border-radius: 12px; background: var(--surface-2); font-size: 14px; line-height: 1.5; }
+.st-more, .st-less, .st-same { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 99px; }
+.st-more { background: #fde4d4; color: #9a4a12; } .st-less { background: #dce9fb; color: #1f4f8f; } .st-same { background: var(--surface); color: var(--muted); }
+[data-theme="dark"] .st-more { background: #43291a; color: #f5b48a; } [data-theme="dark"] .st-less { background: #1c2c44; color: #9cc0f2; }
